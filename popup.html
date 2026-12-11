@@ -14,6 +14,7 @@
   <script src="address-core.js" defer></script>
   <script src="huawei-grow-core.js" defer></script>
   <script src="site-checkin-core.js" defer></script>
+  <script src="forum-preview-core.js" defer></script>
   <script src="popup-subtitles.js" defer></script>
   <script src="popup-prefs.js" defer></script>
   <script src="popup-address.js" defer></script>
@@ -514,6 +515,13 @@
                 <span class="setting-desc">拦截常见广告请求并隐藏广告区块</span>
               </span>
               <input id="ads-enabled" type="checkbox" role="switch" checked disabled>
+            </label>
+            <label class="setting" title="在 Discuz 论坛列表页自动展示帖子预览图，支持列表缩略图与卡片网格切换">
+              <span class="setting-copy">
+                <span class="setting-name">论坛列表预览图</span>
+                <span id="forum-preview-desc" class="setting-desc">在 Discuz 论坛列表页自动展示缩略图与卡片网格</span>
+              </span>
+              <input id="forum-preview-enabled" type="checkbox" role="switch" checked disabled>
             </label>
           </div>
           <p id="status" class="notice" role="status"></p>

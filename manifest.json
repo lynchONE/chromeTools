@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "原页播放 · 拦截弹窗",
-  "version": "1.13.5",
-  "description": "拦截弹窗与广告、加载中文字幕，支持视频小窗、小说漫画连读、截图搜图、Markdown 阅读、纪念币预约日历、地址补齐及华为云、WorkBuddy、NodeSeek 每日签到。",
+  "version": "1.14.1",
+  "description": "拦截弹窗与广告、加载中文字幕，支持视频小窗、小说漫画连读、论坛列表预览图、截图搜图、Markdown 阅读、纪念币预约日历、地址补齐及华为云、WorkBuddy、NodeSeek 每日签到。",
   "permissions": ["activeTab", "storage", "declarativeNetRequest", "webRequest", "alarms", "notifications"],
   "host_permissions": [
     "https://www.subtitlecat.com/*",
@@ -63,6 +63,11 @@
     {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["request-signals.js", "reader-extract.js", "reader.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["forum-preview-core.js", "forum-preview.js"],
       "run_at": "document_idle"
     },
     {

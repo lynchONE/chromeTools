@@ -597,3 +597,42 @@
    - 在 `initHuaweiGrowScheduler()` 启动时自动清理可能残留的旧存储键（`quiet-play:huawei-weekly-issues` 与 `quiet-play:huawei-issue-token`），并从 `manifest.json` 的 `host_permissions` 中移除不再需要的 `https://api.gitcode.com/*`。
 3. **测试更新与真机 Chrome 验收（`tests/huawei-grow.cjs` / `tests/site-checkin.cjs`）**：
    - 清理旧周月任务单测并补充已移除断言，更新 `tests/site-checkin.cjs` 校验周月任务元素不再出现；全部 54 个脚本 `node --check`、3 套零依赖单元测试及真实 Chrome `Extensions.loadUnpacked` 弹窗验收（0 运行时异常，正常显示 4 项每日任务与 3 个签到项目标签）均全部通过，同步更新 `README.md`。
+
+
+## 第四十三阶段：Discuz! 论坛桌面端列表预览图增强（列表缩略图与卡片网格双模式）（已完成）
+
+### 问题定位
+1. 通过桌面端页面结构诊断确认，目标 Discuz! 版块列表页（`forum-95-1.html`）未开启瀑布流/图片模式开关，且每条 `tbody[id^="normalthread_"]` 列表行 HTML 中完全不包含 `<img>` 标签；页面底部通过 `forum.php?showmobile=yes` 区分手机触屏版，导致桌面端只能看到纯文字列表。
+2. 抽样检查真实帖子正文结构确认：首楼图片位于 `div[id^="post_"] .pcb` 内，真实高清图和缩略图保存在 `img.zoom` 的 `zoomfile` / `file` 属性中（`src` 常为 `none.gif` 占位图），同时混杂有 `static/image/hrline/` 分割线与 `.user_avatar` 评分头像，且外部图床在桌面端可直接正常加载。
+
+### 实施方案
+1. **核心解析与配置引擎（`forum-preview-core.js`）**：
+   - 实现 Discuz! 列表页自动识别（`isDiscuzForumList`）、帖子行元数据提取（`extractThreadRowMeta`，兼容伪静态与动态 TID）、首楼有效图片精准提取（优先读取 `zoomfile`/`file`，严格隔离楼下回复、签名档、点评/评分头像、`static/image/hrline/` 等界面静态图与表情，单帖最多保留 24 张并记录真实总数 `totalCount`）。
+   - 识别登录拦截页与 Cloudflare 校验页防止毒化缓存；实现按站独立持久化的视图模式与开关配置以及 30 分钟会话缓存过期淘汰机制。
+2. **双模式页内预览与多图灯箱（`forum-preview.js`）**：
+   - 在 `#threadlist` 上方注入瑞士极简控制条，支持「**原版列表 / 列表缩略图 / 卡片网格**」三态无缝切换、卡片密度调节（紧凑/标准/大图）、「**仅看有图**」筛选、悬停大图开关、一键加载本页全部、失败重试与刷新预览，并监听 `MutationObserver` 兼容 Discuz 异步翻页。
+   - **列表缩略图模式**：在每条帖子标题下嵌入缩略图条与 `+N` 徽章，悬停在 Shadow DOM 浮层中呈现高清原图并支持滚轮切图。
+   - **卡片网格模式**：隐藏原表格（不破坏分页与脚本）并渲染响应式图文卡片，多图卡片内置左右切换箭头与底部悬停扫图进度条；点击图片均支持打开 Shadow DOM 全屏多图灯箱（支持键盘切图、底部胶片条与直达原帖）。
+   - 采用 `IntersectionObserver` 可视区优先调度、3 路并发 + 120ms 错峰、`429/503` 自动退避及 `sessionStorage` 会话缓存，并实现图片加载失败自动回退 `thumb/full` 与 `no-referrer`。
+3. **扩展清单与弹窗集成（`manifest.json` / `popup.html` / `popup.js`）**：
+   - 升级扩展至 `1.14.0`，注册 `forum-preview-core.js` + `forum-preview.js` 内容脚本（非论坛页零开销提前退出，零新增敏感或主机权限）；在弹窗「本站净化」页新增按站生效的「论坛列表预览图」拨动开关及当前页识别状态展示，与网页实时同步。
+
+### 验证与文档同步
+- 新建零依赖单元测试 `tests/forum-preview.cjs`（覆盖按站设置、TID 解析、首楼提图与噪声过滤、纯文字帖、拦截页防毒化、数量上限与缓存裁剪），与原有 3 套单测及全部 50 个 JS 语法检查均全部通过。
+- 通过真实 Chrome `Extensions.loadUnpacked` 在本地模拟 Discuz 列表页完成端到端交互与目视截图验收：验证列表缩略图、`+7` 徽章、噪声图零混入、悬停高清预览、多图灯箱与重复打开防卡顿、卡片网格切换、「仅看有图」筛选、原版还原、刷新页面 `sessionStorage` 零新增请求及弹窗 604×524 排版无溢出（并修复了目视验收中发现的纯文字卡片分类角标被覆盖问题）；同步更新 `README.md`。
+
+
+## 第四十四阶段：论坛预览图数量收敛（默认 3 张）与低清画布降采样性能优化（已完成）
+
+### 问题背景
+- 实际高图量版块使用反馈：每帖默认 5 张图视觉偏拥挤；同时列表页大量原尺寸 `<img>` 并发下载与常驻高清解码位图导致页面渲染偏慢、滚屏压力较大。
+
+### 优化方案与验证
+1. **默认收敛为每帖 3 张并支持快切（`forum-preview-core.js` / `forum-preview.js` / `manifest.json`）**：
+   - 将默认 `maxThumbsPerRow` 由 `5` 下调为 `3`，引入 `SETTINGS_VERSION = 2` 自动将旧版默认存盘的 `5` 迁移为 `3`；在列表模式工具条新增紧凑的 `1图 / 3图 / 5图` 快切胶囊（扩展版本更新至 `1.14.1`）。
+2. **低清 `<canvas>` 降采样、内存即刻释放与首图优先调度**：
+   - 列表缩略图（`144×102`）、卡片封面（`320×200`）与灯箱胶片条（`120×86`）统一改为低清 `<canvas>` 降采样绘制（新增 `computeCoverCrop` 对竖图偏上 25% 取景），绘制完成后立即置空临时 `Image` 释放高清解码位图内存，仅在悬停大图与灯箱主图按需加载原图；悬停切换时新增防旧图闪烁与加载态提示。
+   - 接入 4 路并发 + **可视区首图优先队列**（优先渲染视口内每帖第 1 张缩略图，再补齐第 2、3 张）、180 项 LRU 离屏画布缓存（含 `md -> sm` 跨视图复用）、DOM 渲染签名防重绘、`content-visibility: auto` 以及 `sliceFirstPostRegion` 首楼快速切片提图，同时收紧预加载边距至 `160px / 220px` 并调整 HTML 拉取为 2 路并发。
+3. **测试与真机跨域验证**：
+   - 扩充 `tests/forum-preview.cjs` 至 11 组断言（含 v1→v2 迁移、`computeCoverCrop`、`sliceFirstPostRegion`、`data-thumb`），全部单测与语法校验通过。
+   - 在真实 Chrome 中构建**独立无 CORS 响应头的跨域图床服务**完成实测与目视截图验收：验证默认 3 张 `144×102` 画布（DOM 零残留高清 `<img>`）、`+9` 徽章、`1图 ↔ 3图` 切换零新增图片请求、卡片 `320×200` 低清画布与纯文字帖分类角标完整显示，并去除 180ms 淡入延迟使出图更干脆利落；同步更新 `README.md`。

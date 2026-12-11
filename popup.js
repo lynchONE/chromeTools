@@ -1,5 +1,7 @@
 const checkbox = document.querySelector("#enabled");
 const adsCheckbox = document.querySelector("#ads-enabled");
+const forumPreviewCheckbox = document.querySelector("#forum-preview-enabled");
+const forumPreviewDesc = document.querySelector("#forum-preview-desc");
 const siteLabel = document.querySelector("#site");
 const siteDot = document.querySelector("#site-dot");
 const status = document.querySelector("#status");
@@ -453,7 +455,8 @@ async function showSite() {
     document.querySelector(".scope-tag").hidden = true;
     status.textContent = "请先打开要设置的网站，再点扩展图标。";
     // 不可用时不要显示「已开启」，避免误以为本页已生效
-    for (const input of [checkbox, adsCheckbox, document.querySelector("#subtitles-enabled")]) {
+    for (const input of [checkbox, adsCheckbox, forumPreviewCheckbox, document.querySelector("#subtitles-enabled")]) {
+      if (!input) continue;
       input.checked = false;
       input.disabled = true;
       input.dispatchEvent(new Event("change"));
@@ -489,9 +492,12 @@ async function showSite() {
     });
   }
   const { key, isDefault } = siteSetting(site);
-  const [settings, guardAvailable] = await Promise.all([
-    chrome.storage.local.get(playbackSettingKeys(site)),
-    chrome.tabs.sendMessage(tab.id, "quiet-play:guard-available", { frameId: 0 }).catch(() => null)
+  const fpKey = typeof forumPreviewCore !== "undefined" ? forumPreviewCore.SETTINGS_KEY : "";
+  const settingKeys = fpKey ? [...playbackSettingKeys(site), fpKey] : playbackSettingKeys(site);
+  const [settings, guardAvailable, fpStatus] = await Promise.all([
+    chrome.storage.local.get(settingKeys),
+    chrome.tabs.sendMessage(tab.id, "quiet-play:guard-available", { frameId: 0 }).catch(() => null),
+    fpKey ? chrome.tabs.sendMessage(tab.id, { type: "quiet-play:forum-preview-status" }, { frameId: 0 }).catch(() => null) : null
   ]);
   checkbox.disabled = guardAvailable === false;
   checkbox.checked = !checkbox.disabled && (settings[key] ?? isDefault);
@@ -502,6 +508,31 @@ async function showSite() {
   }
   adsCheckbox.checked = adsEnabledForSite(site, settings);
   adsCheckbox.disabled = false;
+  if (forumPreviewCheckbox && typeof forumPreviewCore !== "undefined") {
+    const fpSettings = forumPreviewCore.normalizeSettings(settings[fpKey]);
+    forumPreviewCheckbox.checked = forumPreviewCore.isSiteEnabled(fpSettings, site);
+    forumPreviewCheckbox.disabled = false;
+    if (forumPreviewDesc && fpStatus?.isForumList) {
+      const modeName = { off: "原版列表", list: "列表缩略图", grid: "卡片网格" }[fpStatus.mode] || "列表缩略图";
+      forumPreviewDesc.textContent = `当前页已识别 ${fpStatus.totalRows} 条帖子（${modeName}），支持页内切换`;
+    }
+    forumPreviewCheckbox.addEventListener("change", async () => {
+      const enabled = forumPreviewCheckbox.checked;
+      forumPreviewCheckbox.disabled = true;
+      try {
+        const latestStore = await chrome.storage.local.get(fpKey);
+        const updated = forumPreviewCore.setSiteEnabled(latestStore[fpKey], site, enabled);
+        await chrome.storage.local.set({ [fpKey]: updated });
+        status.textContent = "";
+        showToolStatus(enabled ? "已为当前网站开启论坛列表预览图。" : "已为当前网站关闭论坛列表预览图。");
+      } catch {
+        forumPreviewCheckbox.checked = !enabled;
+        showToolStatus("论坛预览设置保存失败，请重试。", { tone: "error" });
+      } finally {
+        forumPreviewCheckbox.disabled = false;
+      }
+    });
+  }
   setupSubtitleControls(tab.id, site, settings);
 
   checkbox.addEventListener("change", async () => {
