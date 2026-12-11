@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>批量删除 GitHub 仓库</title>
+  <link rel="stylesheet" href="github-repos-review.css">
+  <script defer src="github-repos-core.js"></script>
+  <script defer src="github-repos-review.js"></script>
+</head>
+<body>
+  <main>
+    <h1>批量删除 GitHub 仓库</h1>
+    <p id="status" role="status">正在读取所选仓库…</p>
+    <ul id="repositories" aria-label="所选仓库" hidden></ul>
+    <button id="delete" type="button" hidden>确认删除</button>
+    <button id="verify" type="button" hidden>打开 GitHub 验证</button>
+    <button id="resume" type="button" hidden>验证后继续</button>
+    <button id="back" type="button">返回仓库列表</button>
+  </main>
+</body>
+</html>

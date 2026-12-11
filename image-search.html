@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>截图搜图 · 原页播放</title>
+  <link rel="icon" href="icons/icon-48.png">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="image-search.css">
+  <script src="image-search-engines.js" defer></script>
+  <script src="image-search-results.js" defer></script>
+  <script src="request-signals.js" defer></script>
+  <script src="image-search-client.js" defer></script>
+  <script src="image-search.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="heading">
+      <img src="icons/icon.svg" width="28" height="28" alt="">
+      <div class="heading-copy">
+        <h1>截图搜图</h1>
+        <span>框选画面，多平台聚合查找图片来源</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="appearance-toggle" data-appearance-toggle></button>
+      <button id="close" type="button">返回原网页 <span aria-hidden="true">↗</span></button>
+    </div>
+  </header>
+  <main>
+    <section class="workspace" aria-label="截图框选区">
+      <div class="workspace-bar">
+        <p id="instruction" role="status">正在读取截图…</p>
+        <div class="workspace-actions">
+          <button id="reset" type="button" disabled>重新框选</button>
+          <button id="whole" type="button" disabled>使用整张截图</button>
+        </div>
+      </div>
+      <div id="viewer">
+        <div id="frame" hidden>
+          <img id="capture" alt="当前网页截图，拖动鼠标框选搜索区域" draggable="false">
+          <div id="selection" hidden>
+            <span id="size"></span>
+            <i data-corner="nw"></i>
+            <i data-corner="ne"></i>
+            <i data-corner="sw"></i>
+            <i data-corner="se"></i>
+          </div>
+        </div>
+        <p id="empty">截图仅保留在当前会话中</p>
+      </div>
+      <div class="workspace-footer">
+        <span>拖动选区可平移位置，拖动四角控制点可微调尺寸</span>
+        <span><kbd>Esc</kbd> 取消选区 · <kbd>Enter</kbd> 立即搜图</span>
+      </div>
+    </section>
+
+    <section id="results" hidden aria-label="图片搜索结果">
+      <div class="results-heading">
+        <div>
+          <h2>相关图片与来源</h2>
+          <p id="result-summary" role="status"></p>
+        </div>
+        <button id="back-to-crop" type="button">← 调整截图</button>
+      </div>
+      <nav id="result-filters" aria-label="按搜图平台筛选"></nav>
+      <div id="engine-states" aria-live="polite"></div>
+      <div id="result-grid"></div>
+      <p id="results-empty">正在查找相关结果…</p>
+      <p class="result-note">提示：来源页面可能是转载或二次发布，是否为原始出处需要结合页面内容判断。</p>
+    </section>
+
+    <aside>
+      <div class="aside-section">
+        <div class="preview-title">
+          <h2>选中的画面</h2>
+          <span id="dimensions"></span>
+        </div>
+        <div id="preview-box">
+          <img id="preview" alt="将用于搜索的选区" hidden>
+          <p id="preview-empty">在左侧画面拖动框选区域<br>或点击「使用整张截图」</p>
+        </div>
+      </div>
+
+      <div class="aside-section">
+        <div class="engine-title">
+          <h2>搜图平台</h2>
+          <button id="all" type="button" class="text-button">全选</button>
+        </div>
+        <fieldset id="engines">
+          <legend class="sr-only">选择一个或多个搜图平台</legend>
+        </fieldset>
+        <p class="privacy">仅将选中的局部截图发送给勾选的平台，结果直接在当前页聚合展示。</p>
+      </div>
+
+      <div class="aside-actions">
+        <button id="search" type="button" class="primary" disabled>搜索图片来源</button>
+        <button id="stop-search" type="button" class="save danger-outline" hidden>停止搜索</button>
+        <button id="save" type="button" class="save" disabled>保存选中截图 (PNG)</button>
+        <p id="status" role="status"></p>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

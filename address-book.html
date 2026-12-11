@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>智能地址簿 · 中英文自动填表 · 原页播放</title>
+  <link rel="icon" href="icons/icon-48.png">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="address-book.css">
+  <script src="address-core.js" defer></script>
+  <script src="address-book.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <img class="brand-mark" src="icons/icon.svg" width="30" height="30" alt="">
+      <div class="brand-copy">
+        <div class="brand-title-row">
+          <h1>智能地址簿</h1>
+          <span class="source-pill">中英文双语 · 仅存本机</span>
+        </div>
+        <p class="sync-meta">检测网页中英文地址表单并自动补齐，支持整段地址粘贴智能拆分与多套档案切换</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="import-json-btn" type="button" class="btn btn-secondary">导入备份</button>
+      <input id="import-json-file" type="file" accept=".json,application/json" hidden>
+      <button id="export-json-btn" type="button" class="btn btn-secondary">导出 JSON</button>
+      <button type="button" class="appearance-toggle icon-appearance" data-appearance-toggle data-appearance-compact="true"></button>
+      <button id="new-profile-btn" type="button" class="btn btn-primary">＋ 新建地址</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 左侧：档案列表 + 自动补齐行为设置 -->
+    <aside class="side-col">
+      <section class="panel" aria-label="已保存地址档案">
+        <div class="panel-head">
+          <h2>我的地址档案 <span id="profile-count" class="count-pill">0 套</span></h2>
+        </div>
+        <div id="profile-list" class="profile-list" role="listbox" aria-label="地址档案列表"></div>
+      </section>
+
+      <section class="panel" aria-label="自动补齐行为设置">
+        <div class="panel-head">
+          <h2>自动补齐设置</h2>
+        </div>
+        <div class="settings-list">
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">开启网页地址检测</span>
+              <span class="switch-desc">自动识别中英文收货、邮寄及账单地址表单</span>
+            </span>
+            <input id="set-enabled" type="checkbox" role="switch">
+          </label>
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">检测到表单时显示轻浮条</span>
+              <span class="switch-desc">在页面右下角展示一键补齐、语言切换与撤销栏</span>
+            </span>
+            <input id="set-floating" type="checkbox" role="switch">
+          </label>
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">自动静默补齐空白表单</span>
+              <span class="switch-desc">检测到新的空白地址表单后直接填入默认地址并可撤销</span>
+            </span>
+            <input id="set-silent" type="checkbox" role="switch">
+          </label>
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">补齐时覆盖已有内容</span>
+              <span class="switch-desc">关闭时仅补齐空白输入框，保护已填写字段</span>
+            </span>
+            <input id="set-overwrite" type="checkbox" role="switch">
+          </label>
+
+          <div class="lang-row">
+            <span class="switch-title">补齐语言偏好</span>
+            <div class="segmented" id="set-lang-group" role="group" aria-label="补齐语言偏好">
+              <button type="button" data-lang-mode="auto" aria-pressed="true">自动识别</button>
+              <button type="button" data-lang-mode="zh" aria-pressed="false">始终中文</button>
+              <button type="button" data-lang-mode="en" aria-pressed="false">始终英文</button>
+            </div>
+          </div>
+
+          <div class="ignored-block">
+            <div class="ignored-head">
+              <span class="switch-title">已忽略提示的网站</span>
+              <span id="ignored-count" class="muted-mini">0 个</span>
+            </div>
+            <div class="ignored-add">
+              <input id="ignored-input" type="text" placeholder="输入域名，如 example.com">
+              <button id="ignored-add-btn" type="button" class="btn btn-secondary btn-sm">添加</button>
+            </div>
+            <div id="ignored-list" class="ignored-tags"></div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 右侧：智能粘贴解析 + 双语编辑区 -->
+    <section class="editor-col" aria-label="地址档案编辑区">
+      <div class="panel smart-parse-panel">
+        <div class="panel-head">
+          <h2>智能粘贴识别（中英文整段地址自动拆分）</h2>
+          <div class="sample-links">
+            <button type="button" class="text-link" id="sample-zh-btn">填入中文示例</button>
+            <span class="sep" aria-hidden="true">·</span>
+            <button type="button" class="text-link" id="sample-en-btn">填入英文示例</button>
+          </div>
+        </div>
+        <textarea id="parse-input" class="parse-textarea" rows="3" placeholder="直接粘贴整段中文或英文地址，例如：&#10;张三 13800138000 北京市朝阳区建国路88号院1号楼101室 100022&#10;或 John Doe, 123 Main St Apt 4B, San Francisco, CA 94105, United States"></textarea>
+        <div class="parse-actions">
+          <span id="parse-status" class="parse-status" role="status">支持带标签或纯文本，自动识别姓名、电话、邮箱、省州、城市、街道与邮编</span>
+          <button id="parse-apply-btn" type="button" class="btn btn-primary btn-sm">智能拆分填入下方</button>
+        </div>
+      </div>
+
+      <form id="profile-form" class="editor-form" autocomplete="off">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 id="editor-heading">编辑地址档案</h2>
+            <label class="default-switch">
+              <span>设为默认地址</span>
+              <input id="f-default" type="checkbox" role="switch">
+            </label>
+          </div>
+          <div class="field-grid grid-3">
+            <label class="field">
+              <span>档案名称 <em class="req">*</em></span>
+              <input id="f-label" type="text" placeholder="例如：家里、公司、美国转运仓" required>
+            </label>
+            <label class="field">
+              <span>国际区号</span>
+              <input id="f-dial" type="text" list="dial-codes" placeholder="+86">
+              <datalist id="dial-codes">
+                <option value="+86">中国 (+86)</option>
+                <option value="+1">美国 / 加拿大 (+1)</option>
+                <option value="+852">中国香港 (+852)</option>
+                <option value="+886">中国台湾 (+886)</option>
+                <option value="+44">英国 (+44)</option>
+                <option value="+81">日本 (+81)</option>
+                <option value="+65">新加坡 (+65)</option>
+                <option value="+61">澳大利亚 (+61)</option>
+              </datalist>
+            </label>
+            <label class="field">
+              <span>手机号 / 联系电话</span>
+              <input id="f-phone" type="text" placeholder="13800138000">
+            </label>
+            <label class="field">
+              <span>邮政编码 (ZIP / Postal Code)</span>
+              <input id="f-postal" type="text" placeholder="100022 或 94105">
+            </label>
+            <label class="field span-2">
+              <span>电子邮箱 (Email)</span>
+              <input id="f-email" type="email" placeholder="name@example.com">
+            </label>
+          </div>
+        </div>
+
+        <div class="bilingual-grid">
+          <!-- 中文地址 -->
+          <div class="panel lang-panel">
+            <div class="panel-head">
+              <h2>中文地址 <span class="lang-tag">中文网页自动使用</span></h2>
+            </div>
+            <div class="field-grid grid-2">
+              <label class="field span-2">
+                <span>收件人姓名</span>
+                <input id="zh-fullName" type="text" placeholder="例如：张三">
+              </label>
+              <label class="field">
+                <span>姓氏（选填，留空自动拆分）</span>
+                <input id="zh-lastName" type="text" placeholder="张">
+              </label>
+              <label class="field">
+                <span>名字（选填，留空自动拆分）</span>
+                <input id="zh-firstName" type="text" placeholder="三">
+              </label>
+              <label class="field">
+                <span>国家 / 地区</span>
+                <input id="zh-country" type="text" placeholder="中国">
+              </label>
+              <label class="field">
+                <span>省 / 直辖市 / 州</span>
+                <input id="zh-province" type="text" placeholder="北京市">
+              </label>
+              <label class="field">
+                <span>城市</span>
+                <input id="zh-city" type="text" placeholder="北京市">
+              </label>
+              <label class="field">
+                <span>区 / 县</span>
+                <input id="zh-district" type="text" placeholder="朝阳区">
+              </label>
+              <label class="field span-2">
+                <span>详细街道地址</span>
+                <input id="zh-street1" type="text" placeholder="建国路88号院">
+              </label>
+              <label class="field span-2">
+                <span>楼栋 / 单元 / 门牌号（选填）</span>
+                <input id="zh-street2" type="text" placeholder="1号楼101室">
+              </label>
+              <label class="field span-2">
+                <span>公司 / 单位名称（选填）</span>
+                <input id="zh-company" type="text" placeholder="选填">
+              </label>
+            </div>
+          </div>
+
+          <!-- 英文地址 -->
+          <div class="panel lang-panel">
+            <div class="panel-head">
+              <h2>英文地址 <span class="lang-tag">English 网页自动使用</span></h2>
+              <button type="button" id="sync-geo-btn" class="text-link" title="根据中文地址自动翻译国家与省州填入右侧">自动映射国家/省州</button>
+            </div>
+            <div class="field-grid grid-2">
+              <label class="field span-2">
+                <span>Full Name</span>
+                <input id="en-fullName" type="text" placeholder="e.g. San Zhang / John Doe">
+              </label>
+              <label class="field">
+                <span>First Name (留空自动拆分)</span>
+                <input id="en-firstName" type="text" placeholder="San">
+              </label>
+              <label class="field">
+                <span>Last Name (留空自动拆分)</span>
+                <input id="en-lastName" type="text" placeholder="Zhang">
+              </label>
+              <label class="field">
+                <span>Country / Region</span>
+                <input id="en-country" type="text" placeholder="China / United States">
+              </label>
+              <label class="field">
+                <span>State / Province</span>
+                <input id="en-province" type="text" placeholder="Beijing / California">
+              </label>
+              <label class="field">
+                <span>City</span>
+                <input id="en-city" type="text" placeholder="Beijing / San Francisco">
+              </label>
+              <label class="field">
+                <span>District / County (Optional)</span>
+                <input id="en-district" type="text" placeholder="Chaoyang District">
+              </label>
+              <label class="field span-2">
+                <span>Address Line 1 (Street Address)</span>
+                <input id="en-street1" type="text" placeholder="No. 88 Jianguo Road / 123 Main St">
+              </label>
+              <label class="field span-2">
+                <span>Address Line 2 (Apt, Suite, Unit, Bldg)</span>
+                <input id="en-street2" type="text" placeholder="Bldg 1, Room 101 / Apt 4B">
+              </label>
+              <label class="field span-2">
+                <span>Company / Organization (Optional)</span>
+                <input id="en-company" type="text" placeholder="Optional">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <footer class="save-bar">
+          <span class="privacy-note">隐私说明：所有地址数据仅存储于当前浏览器本机存储，绝不向外部服务器上传。</span>
+          <div class="save-actions">
+            <button id="duplicate-profile-btn" type="button" class="btn btn-secondary">复制一份</button>
+            <button id="delete-profile-btn" type="button" class="btn btn-danger-ghost">删除档案</button>
+            <button id="save-profile-btn" type="submit" class="btn btn-primary">保存地址档案</button>
+          </div>
+        </footer>
+      </form>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

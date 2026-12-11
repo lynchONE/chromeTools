@@ -1,0 +1,102 @@
+{
+  "manifest_version": 3,
+  "name": "原页播放 · 拦截弹窗",
+  "version": "1.13.5",
+  "description": "拦截弹窗与广告、加载中文字幕，支持视频小窗、小说漫画连读、截图搜图、Markdown 阅读、纪念币预约日历、地址补齐及华为云、WorkBuddy、NodeSeek 每日签到。",
+  "permissions": ["activeTab", "storage", "declarativeNetRequest", "webRequest", "alarms", "notifications"],
+  "host_permissions": [
+    "https://www.subtitlecat.com/*",
+    "https://www.bing.com/*",
+    "https://cn.bing.com/*",
+    "https://lens.google.com/*",
+    "https://www.google.com/*",
+    "https://yandex.com/*",
+    "https://yandex.ru/*",
+    "https://saucenao.com/*",
+    "https://www.pbc.gov.cn/*",
+    "https://grow.developer.huaweicloud.com/*",
+    "https://grow-dataset.developer.huaweicloud.com/*",
+    "https://harmonybp.developer.huaweicloud.com/*",
+    "https://aidevbp.developer.huaweicloud.com/*",
+    "https://hands-on-agent.developer.huaweicloud.com/*",
+    "https://devstation.developer.huaweicloud.com/*",
+    "https://auth.huaweicloud.com/*",
+    "https://www.workbuddy.cn/*",
+    "https://www.nodeseek.com/*"
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "原页播放",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "24": "icons/icon-24.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["guard.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["sites.js", "ad-rules.js", "ads.js", "mini-player.js", "subtitle-data.js", "subtitle-overlay.js", "subtitles.js", "content.js"],
+      "css": ["subtitle-cues.css"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["request-signals.js", "reader-extract.js", "reader.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["address-core.js", "address-autofill.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": ["https://www.bing.com/*", "https://cn.bing.com/*"],
+      "all_frames": true,
+      "js": ["image-search-engines.js", "image-search-results.js", "image-search-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://grow.developer.huaweicloud.com/*",
+        "https://harmonybp.developer.huaweicloud.com/*",
+        "https://aidevbp.developer.huaweicloud.com/*",
+        "https://devstation.developer.huaweicloud.com/aidevspace*"
+      ],
+      "js": ["huawei-grow-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.workbuddy.cn/*", "https://www.nodeseek.com/*"],
+      "js": ["site-checkin-bridge.js"],
+      "run_at": "document_end"
+    },
+    {
+      "matches": ["https://github.com/*"],
+      "js": ["github-repos-core.js", "github-repos.js", "github-repos-settings.js"],
+      "css": ["github-repos.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

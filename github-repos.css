@@ -1,0 +1,44 @@
+.quiet-play-github-repos-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  margin-block: 8px;
+  border: 1px solid var(--borderColor-default, #d0d7de);
+  border-radius: 6px;
+  background: var(--bgColor-muted, #f6f8fa);
+  color: var(--fgColor-default, #1f2328);
+  font-size: 14px;
+}
+
+.quiet-play-github-repos-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.quiet-play-github-repos-bar button {
+  padding: 4px 12px;
+  margin-inline-start: auto;
+  border: 1px solid var(--borderColor-default, #d0d7de);
+  border-radius: 6px;
+  background: var(--bgColor-default, #fff);
+  color: var(--fgColor-danger, #cf222e);
+  cursor: pointer;
+}
+
+.quiet-play-github-repos-bar button:disabled {
+  color: var(--fgColor-muted, #59636e);
+  cursor: default;
+}
+
+.quiet-play-github-repo-check {
+  inline-size: 14px;
+  block-size: 14px;
+  margin-inline-end: 8px;
+  vertical-align: middle;
+  flex-shrink: 0;
+  cursor: pointer;
+}

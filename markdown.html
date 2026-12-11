@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Markdown 阅读器 · 原页播放</title>
+  <link rel="icon" href="icons/icon-48.png">
+  <link rel="stylesheet" href="markdown.css">
+  <script src="markdown.js" defer></script>
+</head>
+<body data-theme="light" data-font="sans" data-view="read">
+  <div id="reading-progress" aria-hidden="true"><div id="reading-progress-bar"></div></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <button id="toggle-toc" type="button" class="icon-toggle-btn" aria-pressed="true" title="显示或隐藏左侧目录大纲" aria-label="显示或隐藏目录">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+      </button>
+      <img src="icons/icon.svg" width="26" height="26" alt="">
+      <div class="brand-text">
+        <h1 id="doc-title">Markdown 阅读器</h1>
+        <span id="doc-stats" class="stats-pill">加载中…</span>
+      </div>
+    </div>
+
+    <div class="view-switcher" role="group" aria-label="视图模式">
+      <button type="button" data-mode="read" aria-pressed="true" title="专注阅读模式">专注阅读</button>
+      <button type="button" data-mode="split" aria-pressed="false" title="左编辑右预览">双栏编辑</button>
+    </div>
+
+    <div class="toolbar-actions">
+      <button id="open-file" type="button" class="ghost-btn" title="打开本地 .md / .markdown / .txt 文件">打开文件</button>
+      <input id="file-input" type="file" accept=".md,.markdown,.mdown,.mkd,.txt" hidden>
+
+      <details class="doc-menu">
+        <summary title="文档导入、样式图鉴与导出">文档</summary>
+        <div class="menu-panel">
+          <button id="paste-md" type="button" class="menu-item" title="从剪贴板粘贴 Markdown 文本">从剪贴板粘贴</button>
+          <button id="load-sample" type="button" class="menu-item" title="查看涵盖全部 Markdown 语法的样式图鉴">加载样式图鉴</button>
+          <div class="menu-divider" role="separator"></div>
+          <button id="export-md" type="button" class="menu-item">下载 .md 源码</button>
+          <button id="print-doc" type="button" class="menu-item">打印 / 导出 PDF</button>
+        </div>
+      </details>
+
+      <details class="appearance-menu">
+        <summary>排版</summary>
+        <div class="appearance-panel">
+          <div class="setting-row">
+            <span>阅读主题</span>
+            <div class="theme-pills" role="group" aria-label="阅读主题">
+              <button type="button" data-set-theme="light" aria-pressed="true"><i class="theme-dot" style="background:#ffffff"></i>清雅白</button>
+              <button type="button" data-set-theme="sepia" aria-pressed="false"><i class="theme-dot" style="background:#f6efe2"></i>羊皮纸</button>
+              <button type="button" data-set-theme="forest" aria-pressed="false"><i class="theme-dot" style="background:#e9f0ea"></i>护眼绿</button>
+              <button type="button" data-set-theme="dark" aria-pressed="false"><i class="theme-dot" style="background:#18181b"></i>暗夜黑</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>正文字体</span>
+            <div class="theme-pills" role="group" aria-label="正文字体">
+              <button type="button" data-set-font="sans" aria-pressed="true">现代无衬线</button>
+              <button type="button" data-set-font="serif" aria-pressed="false">书卷衬线</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>字号大小</span>
+            <div class="range-wrap" data-range-for="fontSize">
+              <button type="button" class="step-btn" data-step-target="fontSize" data-step-dir="-1" aria-label="减小字号" title="减小字号 (−1px)">−</button>
+              <input id="font-size" type="range" min="14" max="24" step="1" value="16" aria-label="字号大小">
+              <button type="button" class="step-btn" data-step-target="fontSize" data-step-dir="1" aria-label="增大字号" title="增大字号 (+1px)">+</button>
+              <output id="font-size-val" data-reset-key="fontSize" title="双击恢复默认字号">16px</output>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>页面宽度</span>
+            <div class="range-wrap" data-range-for="pageWidth">
+              <button type="button" class="step-btn" data-step-target="pageWidth" data-step-dir="-1" aria-label="减小页面宽度" title="减小页面宽度 (−20px)">−</button>
+              <input id="page-width" type="range" min="640" max="1360" step="20" value="860" aria-label="页面宽度">
+              <button type="button" class="step-btn" data-step-target="pageWidth" data-step-dir="1" aria-label="增大页面宽度" title="增大页面宽度 (+20px)">+</button>
+              <output id="page-width-val" data-reset-key="pageWidth" title="双击恢复默认宽度">860px</output>
+            </div>
+          </div>
+          <label class="setting-row setting-switch-row">
+            <span>代码块显示行号</span>
+            <input id="show-line-numbers" type="checkbox" role="switch" checked>
+          </label>
+          <div class="panel-footer-actions">
+            <button id="reset-md-settings" type="button" class="reset-btn" title="恢复默认主题、字体、字号与宽度">恢复默认排版</button>
+          </div>
+        </div>
+      </details>
+
+      <button id="back-tab" type="button" class="ghost-btn" hidden title="返回来源网页">返回原页 ↗</button>
+    </div>
+  </header>
+
+  <div class="workspace-shell">
+    <aside id="toc-sidebar" aria-label="文档目录">
+      <div class="toc-header">
+        <span>章节目录</span>
+        <span id="toc-count" class="toc-badge">0</span>
+      </div>
+      <div class="toc-search-wrap">
+        <input id="toc-filter" type="search" placeholder="筛选章节标题…" aria-label="筛选章节标题">
+      </div>
+      <nav id="toc-list" aria-label="目录导航"></nav>
+    </aside>
+
+    <section id="editor-pane" aria-label="Markdown 源码编辑区">
+      <div class="pane-bar">
+        <span>Markdown 源码（支持输入或拖拽 .md 文件）</span>
+        <div class="pane-bar-actions">
+          <button id="clear-editor" type="button" class="mini-btn">清空</button>
+          <button id="copy-raw" type="button" class="mini-btn">复制源码</button>
+        </div>
+      </div>
+      <textarea id="md-input" spellcheck="false" placeholder="在此输入或粘贴 Markdown 内容…"></textarea>
+    </section>
+
+    <main id="reader-pane" tabindex="0" aria-label="Markdown 阅读区">
+      <div id="drop-hint" hidden>释放鼠标以打开此 Markdown 文件</div>
+      <div class="paper-container">
+        <div id="frontmatter-box" class="frontmatter-card" hidden></div>
+        <article id="md-output" class="md-body"></article>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="lightbox" aria-label="图片预览">
+    <div class="lightbox-inner">
+      <img id="lightbox-img" alt="">
+      <p id="lightbox-caption"></p>
+      <button id="lightbox-close" type="button" aria-label="关闭预览">关闭 (Esc)</button>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

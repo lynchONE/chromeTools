@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>中国纪念币发行与预约日历 · 原页播放</title>
+  <link rel="icon" href="icons/icon-48.png">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="coin-calendar.css">
+  <script src="coin-parser.js" defer></script>
+  <script src="coin-calendar.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <img class="brand-mark" src="icons/icon.svg" width="30" height="30" alt="">
+      <div class="brand-copy">
+        <div class="brand-title-row">
+          <h1>中国纪念币发行与预约日历</h1>
+          <span class="source-pill">央行官网直连</span>
+        </div>
+        <p id="sync-meta" class="sync-meta">正在读取本地缓存与定时计划…</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="segmented" role="group" aria-label="按纪念币类别筛选">
+        <button type="button" class="seg-btn is-active" data-filter="all">全部</button>
+        <button type="button" class="seg-btn" data-filter="ordinary">普通币钞</button>
+        <button type="button" class="seg-btn" data-filter="precious">贵金属</button>
+      </div>
+
+      <label class="province-picker" title="选择所在地区以置顶高亮当地承办银行">
+        <svg class="picker-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+        <select id="province-select" aria-label="所在省份或地区">
+          <option value="">全部地区（常驻省份）</option>
+        </select>
+      </label>
+
+      <button id="export-ics-btn" type="button" class="btn btn-secondary" title="导出当前筛选范围内的纪念币日程为 .ics 日历文件">
+        导出 .ics
+      </button>
+
+      <div class="settings-wrap">
+        <button id="settings-btn" type="button" class="btn btn-secondary" aria-expanded="false" aria-controls="settings-popover">
+          定时设置
+        </button>
+        <div id="settings-popover" class="settings-popover" hidden>
+          <div class="popover-head">
+            <strong>每日定时检查与提醒</strong>
+            <span id="next-alarm-badge" class="mini-badge">未开启</span>
+          </div>
+          <label class="switch-row">
+            <span>
+              <span class="switch-title">开启每日定时自动检查</span>
+              <span class="switch-desc">到点静默检查央行新公告，关闭期间错过将在下次打开浏览器时补检</span>
+            </span>
+            <input id="opt-enabled" type="checkbox" role="switch">
+          </label>
+          <label class="time-row">
+            <span class="switch-title">每日检查时间</span>
+            <input id="opt-time" type="time" value="09:30">
+          </label>
+          <label class="switch-row">
+            <span>
+              <span class="switch-title">新公告桌面通知</span>
+              <span class="switch-desc">央行发布新纪念币公告时弹出提醒</span>
+            </span>
+            <input id="opt-notify-new" type="checkbox" role="switch">
+          </label>
+          <label class="switch-row">
+            <span>
+              <span class="switch-title">预约前 1 天与当天提醒</span>
+              <span class="switch-desc">临近普通纪念币预约期自动推送提醒</span>
+            </span>
+            <input id="opt-notify-soon" type="checkbox" role="switch">
+          </label>
+          <label class="switch-row">
+            <span>
+              <span class="switch-title">扩展图标角标提示</span>
+              <span class="switch-desc">有新公告、明日预约或预约中时在图标显示状态角标</span>
+            </span>
+            <input id="opt-badge" type="checkbox" role="switch">
+          </label>
+          <div class="popover-foot">
+            <button id="force-refresh-btn" type="button" class="text-link-btn">强制重新解析全部附件</button>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="appearance-toggle icon-appearance" data-appearance-toggle data-appearance-compact="true"></button>
+
+      <button id="check-now-btn" type="button" class="btn btn-primary">
+        <span class="spin-dot" aria-hidden="true">↻</span>
+        <span id="check-now-label">立即检查</span>
+      </button>
+    </div>
+  </header>
+
+  <section id="alert-banner" class="alert-banner" role="alert" hidden>
+    <span id="alert-text"></span>
+    <button id="alert-retry-btn" type="button" class="btn btn-secondary btn-sm">重试检查</button>
+  </section>
+
+  <section id="spotlight-strip" class="spotlight-strip" aria-label="近期重点排期" hidden></section>
+
+  <main class="workspace">
+    <section class="calendar-card" aria-label="纪念币月视图日历">
+      <div class="cal-header">
+        <div class="cal-nav">
+          <button id="prev-month" type="button" class="icon-btn" aria-label="上一个月" title="上一个月（方向键 ←）">‹</button>
+          <h2 id="month-title" class="month-title">2026 年 11 月</h2>
+          <button id="next-month" type="button" class="icon-btn" aria-label="下一个月" title="下一个月（方向键 →）">›</button>
+          <button id="today-btn" type="button" class="btn btn-ghost btn-sm">今天</button>
+          <button id="nearest-reserve-btn" type="button" class="btn btn-ghost btn-sm" title="跳转到距离今天最近的预约排期所在月份">最近预约</button>
+        </div>
+        <div class="cal-legend" aria-label="图例">
+          <span class="legend-item"><i class="dot dot-reserve"></i>预约期</span>
+          <span class="legend-item"><i class="dot dot-verify"></i>核实期</span>
+          <span class="legend-item"><i class="dot dot-exchange"></i>兑换期</span>
+          <span class="legend-item"><i class="dot dot-issue"></i>发行日</span>
+        </div>
+      </div>
+
+      <div class="weekdays" aria-hidden="true">
+        <div>周一</div>
+        <div>周二</div>
+        <div>周三</div>
+        <div>周四</div>
+        <div>周五</div>
+        <div class="is-weekend">周六</div>
+        <div class="is-weekend">周日</div>
+      </div>
+
+      <div id="cal-grid" class="cal-grid" role="grid" aria-label="月历日期网格"></div>
+    </section>
+
+    <aside class="detail-panel" aria-label="纪念币预约详情与公告列表">
+      <div class="panel-tabs" role="tablist">
+        <button id="tab-detail" type="button" class="panel-tab is-active" role="tab" aria-selected="true">预约详情</button>
+        <button id="tab-list" type="button" class="panel-tab" role="tab" aria-selected="false">全部公告 <span id="all-count" class="count-pill">0</span></button>
+      </div>
+
+      <div id="pane-detail" class="panel-body" role="tabpanel">
+        <div id="day-header" class="day-header"></div>
+        <div id="day-event-chips" class="day-event-chips" hidden></div>
+        <div id="coin-detail-content" class="coin-detail-content">
+          <div class="empty-state">正在加载中国人民银行纪念币发行信息…</div>
+        </div>
+      </div>
+
+      <div id="pane-list" class="panel-body" role="tabpanel" hidden>
+        <div class="list-search-wrap">
+          <input id="coin-search" type="search" placeholder="搜索纪念币名称、公告号或年份…" aria-label="搜索纪念币公告">
+        </div>
+        <div id="coin-list" class="coin-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

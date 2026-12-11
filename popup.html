@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>原页播放</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="popup.css">
+  <script src="sites.js" defer></script>
+  <script src="coin-parser.js" defer></script>
+  <script src="subtitle-data.js" defer></script>
+  <script src="image-search-engines.js" defer></script>
+  <script src="address-core.js" defer></script>
+  <script src="huawei-grow-core.js" defer></script>
+  <script src="site-checkin-core.js" defer></script>
+  <script src="popup-subtitles.js" defer></script>
+  <script src="popup-prefs.js" defer></script>
+  <script src="popup-address.js" defer></script>
+  <script src="popup-huawei.js" defer></script>
+  <script src="popup-site-checkin.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <!-- 左侧导航 -->
+    <nav class="sidebar" role="tablist" aria-orientation="vertical" aria-label="功能分类">
+      <div class="brand">
+        <img class="mark" src="icons/icon.svg" width="28" height="28" alt="">
+        <div class="brand-text">
+          <h1>原页播放</h1>
+          <span class="brand-sub">网页增强工具箱</span>
+        </div>
+      </div>
+
+      <div class="nav-list">
+        <button class="nav-item" role="tab" type="button" data-tab="home" aria-selected="true" aria-controls="pane-home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/></svg>
+          <span class="nav-label">概览</span>
+        </button>
+        <button class="nav-item" role="tab" type="button" data-tab="reader" aria-selected="false" aria-controls="pane-reader">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8.5 7h7M8.5 11h4.5"/></svg>
+          <span class="nav-label">阅读</span>
+          <span id="nav-shelf-count" class="nav-count" hidden></span>
+        </button>
+        <button class="nav-item" role="tab" type="button" data-tab="video" aria-selected="false" aria-controls="pane-video">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="12.5" y="11.5" width="6.5" height="5" rx="1"/></svg>
+          <span class="nav-label">视频</span>
+        </button>
+        <button class="nav-item" role="tab" type="button" data-tab="tools" aria-selected="false" aria-controls="pane-tools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v13a2 2 0 0 0 2 2h13"/><path d="M18 21.5v-13a2 2 0 0 0-2-2H3"/><circle cx="11.5" cy="11.5" r="2.2"/></svg>
+          <span class="nav-label">搜图文档</span>
+        </button>
+        <button class="nav-item" role="tab" type="button" data-tab="coin" aria-selected="false" aria-controls="pane-coin">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/><circle cx="12" cy="15" r="2.6"/></svg>
+          <span class="nav-label">纪念币</span>
+          <span id="nav-coin-dot" class="nav-dot" hidden></span>
+        </button>
+        <button class="nav-item" role="tab" type="button" data-tab="address" aria-selected="false" aria-controls="pane-address">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+          <span class="nav-label">地址填表</span>
+          <span id="nav-address-dot" class="nav-dot is-ok" hidden></span>
+        </button>
+        <button class="nav-item" role="tab" type="button" data-tab="checkin" aria-selected="false" aria-controls="pane-checkin">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.2"/><path d="m9 13.2 2 2 4.2-4.4"/></svg>
+          <span class="nav-label">自动签到</span>
+          <span id="nav-huawei-dot" class="nav-dot" hidden></span>
+        </button>
+        <button class="nav-item" role="tab" type="button" data-tab="purify" aria-selected="false" aria-controls="pane-purify">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.8c0 4.4 3.2 8.2 7.5 9.2 4.3-1 7.5-4.8 7.5-9.2V6L12 3Z"/><path d="m9.2 12.2 2 2 3.8-4"/></svg>
+          <span class="nav-label">本站净化</span>
+        </button>
+      </div>
+
+      <div class="sidebar-foot">
+        <span class="foot-label">外观</span>
+        <button type="button" class="appearance-toggle sidebar-appearance" data-appearance-toggle></button>
+      </div>
+    </nav>
+
+    <!-- 右侧内容 -->
+    <main class="content">
+      <header class="site-bar">
+        <div class="site-identity">
+          <span id="site-dot" class="site-dot" aria-hidden="true"></span>
+          <p id="site" title="当前生效网站">正在读取当前网站…</p>
+        </div>
+        <span class="scope-tag">按站保存</span>
+      </header>
+
+      <div class="panes">
+        <!-- 概览 -->
+        <section id="pane-home" class="pane" role="tabpanel" data-pane="home">
+          <div class="pane-head">
+            <h2>本站开关</h2>
+            <button type="button" class="link-btn" data-goto="purify">详细规则 →</button>
+          </div>
+          <div class="quick-toggles">
+            <label class="quick-toggle" title="点击播放器播放时阻止弹出新标签页">
+              <span class="quick-toggle-name">拦截新页</span>
+              <input type="checkbox" role="switch" data-proxy-for="enabled" disabled>
+            </label>
+            <label class="quick-toggle" title="拦截常见广告请求并隐藏页面广告">
+              <span class="quick-toggle-name">屏蔽广告</span>
+              <input type="checkbox" role="switch" data-proxy-for="ads-enabled" disabled>
+            </label>
+            <label class="quick-toggle" title="为视频自动匹配并挂载中文字幕">
+              <span class="quick-toggle-name">自动字幕</span>
+              <input type="checkbox" role="switch" data-proxy-for="subtitles-enabled" disabled>
+            </label>
+          </div>
+
+          <div class="pane-head">
+            <h2>快捷工具</h2>
+            <span class="pane-sub">点击即用</span>
+          </div>
+          <div class="tiles">
+            <button class="tile" type="button" data-action="mini-player" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="12.5" y="11.5" width="6.5" height="5" rx="1"/></svg></span>
+              <span class="tile-copy"><span class="tile-name">增强小窗</span><span class="tile-hint">置顶画中画</span></span>
+            </button>
+            <button class="tile" type="button" data-action="novel" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8.5 7h7M8.5 11h4.5"/></svg></span>
+              <span class="tile-copy"><span class="tile-name">小说连读</span><span class="tile-hint">沉浸自动续章</span></span>
+            </button>
+            <button class="tile" type="button" data-action="comic" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 10h18M11 10v11"/></svg></span>
+              <span class="tile-copy"><span class="tile-name">漫画连读</span><span class="tile-hint">长条与翻页</span></span>
+            </button>
+            <button class="tile" type="button" data-action="image-search" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v13a2 2 0 0 0 2 2h13"/><path d="M18 21.5v-13a2 2 0 0 0-2-2H3"/><circle cx="11.5" cy="11.5" r="2.2"/></svg></span>
+              <span class="tile-copy"><span class="tile-name">截图搜图</span><span class="tile-hint">多平台查出处</span></span>
+            </button>
+            <button class="tile" type="button" data-action="markdown">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6.5 15V9l2.8 3 2.8-3v6"/><path d="M16 9v6m0 0-2.2-2.2M16 15l2.2-2.2"/></svg></span>
+              <span class="tile-copy"><span class="tile-name">Markdown</span><span class="tile-hint">阅读与排版</span></span>
+            </button>
+            <button class="tile tile-coin" type="button" data-action="coin-calendar">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/><circle cx="12" cy="15" r="2.6"/></svg></span>
+              <span class="tile-copy"><span class="tile-name">纪念币日历</span><span class="tile-hint" data-coin-hint>央行发行预约</span></span>
+            </button>
+          </div>
+
+          <div class="quick-bar-stack">
+            <div id="home-address-bar" class="address-quick-bar" role="button" tabindex="0">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg></span>
+              <span class="launch-copy">
+                <b>智能地址填表 <span id="home-address-badge" class="coin-status-badge" hidden></span></b>
+                <small id="home-address-hint">中英文地址识别补齐 · 点击管理或补齐</small>
+              </span>
+              <button id="home-address-action" type="button" class="addr-quick-cta">管理地址 →</button>
+            </div>
+            <div id="home-huawei-bar" class="address-quick-bar" role="button" tabindex="0">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.2"/><path d="m9 13.2 2 2 4.2-4.4"/></svg></span>
+              <span class="launch-copy">
+                <b>自动签到 <span id="home-huawei-badge" class="coin-status-badge" hidden></span></b>
+                <small id="home-huawei-hint">华为云成长中心 · 每日定时自动领分</small>
+              </span>
+              <button id="home-huawei-action" type="button" class="addr-quick-cta">一键签到</button>
+            </div>
+          </div>
+
+          <div class="pane-head">
+            <h2>最近在读</h2>
+            <button type="button" class="link-btn" data-goto="reader">全部书架 →</button>
+          </div>
+          <div id="recent-list" class="card recent-list">
+            <div class="bookshelf-empty">暂无阅读记录。</div>
+          </div>
+        </section>
+
+        <!-- 阅读 -->
+        <section id="pane-reader" class="pane" role="tabpanel" data-pane="reader" hidden>
+          <div class="launch-row">
+            <button class="launch-btn" type="button" data-action="novel" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8.5 7h7M8.5 11h4.5"/></svg></span>
+              <span class="launch-copy"><b>小说连读</b><small>沉浸排版 · 自动续章</small></span>
+            </button>
+            <button class="launch-btn" type="button" data-action="comic" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 10h18M11 10v11"/></svg></span>
+              <span class="launch-copy"><b>漫画连读</b><small>长条滚动 · 翻页模式</small></span>
+            </button>
+          </div>
+
+          <div class="pane-head">
+            <h2>我的书架 <span id="bookshelf-count" class="count-tag">0 本</span></h2>
+            <button id="bookmark-current" type="button" class="bookmark-action-btn" disabled title="收藏或取消收藏当前阅读页">☆ 收藏当前页</button>
+          </div>
+          <div id="bookshelf-list" class="card bookshelf-list" role="list">
+            <div class="bookshelf-empty">书架暂无藏书，可在连读顶栏或点右上角「收藏当前页」添加。</div>
+          </div>
+
+          <div class="pane-head">
+            <h2>阅读偏好</h2>
+            <div class="segmented" role="group" aria-label="偏好所属模式">
+              <button type="button" data-pref-mode="novel" aria-pressed="true">小说</button>
+              <button type="button" data-pref-mode="comic" aria-pressed="false">漫画</button>
+            </div>
+          </div>
+          <div class="card form-card" id="reader-prefs">
+            <div class="form-row">
+              <span class="form-label">背景</span>
+              <div class="pill-group" data-pref="theme">
+                <button type="button" data-value="paper"><i class="dot" style="background:#f6f3ec"></i>纸色</button>
+                <button type="button" data-value="white"><i class="dot" style="background:#ffffff"></i>白色</button>
+                <button type="button" data-value="green"><i class="dot" style="background:#e9f0ea"></i>护眼</button>
+                <button type="button" data-value="night"><i class="dot" style="background:#18181b"></i>夜间</button>
+              </div>
+            </div>
+            <label class="form-row">
+              <span class="form-label">宽度</span>
+              <input type="range" data-pref="width" min="480" max="1400" step="20">
+              <output data-out="width"></output>
+            </label>
+            <label class="form-row" data-only="novel">
+              <span class="form-label">字号</span>
+              <input type="range" data-pref="size" min="14" max="36" step="1">
+              <output data-out="size"></output>
+            </label>
+            <div class="form-row" data-only="novel">
+              <span class="form-label">行距</span>
+              <div class="pill-group" data-pref="line">
+                <button type="button" data-value="1.6">紧凑</button>
+                <button type="button" data-value="1.9">舒适</button>
+                <button type="button" data-value="2.3">宽松</button>
+              </div>
+            </div>
+            <label class="form-row" data-only="novel">
+              <span class="form-label">滚动速度</span>
+              <input type="range" data-pref="speed" min="5" max="120" step="5">
+              <output data-out="speed"></output>
+            </label>
+            <div class="form-row" data-only="comic">
+              <span class="form-label">阅读方式</span>
+              <div class="pill-group" data-pref="layout">
+                <button type="button" data-value="strip">长条</button>
+                <button type="button" data-value="pages">翻页</button>
+              </div>
+            </div>
+            <div class="form-row form-switches">
+              <label class="mini-switch" data-only="comic"><span>从右往左</span><input type="checkbox" role="switch" data-pref="rtl"></label>
+              <label class="mini-switch"><span>自动接下一章</span><input type="checkbox" role="switch" data-pref="auto"></label>
+              <label class="mini-switch"><span>显示目录</span><input type="checkbox" role="switch" data-pref="toc"></label>
+            </div>
+            <div class="form-foot">
+              <span id="reader-prefs-status" class="form-hint">修改后在下次开启连读时生效</span>
+              <button type="button" id="reader-prefs-reset" class="text-button">恢复默认</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 视频 -->
+        <section id="pane-video" class="pane" role="tabpanel" data-pane="video" hidden>
+          <div class="launch-row">
+            <button class="launch-btn launch-wide" type="button" data-action="mini-player" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="12.5" y="11.5" width="6.5" height="5" rx="1"/></svg></span>
+              <span class="launch-copy"><b>打开增强小窗</b><small>置顶画中画，支持进度、倍速、音量与字幕</small></span>
+              <span class="arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <div class="pane-head"><h2>中文字幕</h2></div>
+          <div class="card subtitle-card">
+            <label class="setting" title="优先使用视频自带字幕，否则在 Subtitle Cat 搜索">
+              <span class="setting-copy">
+                <span class="setting-name">自动中文字幕</span>
+                <span class="setting-desc">识别番号并自动匹配挂载中文字幕</span>
+              </span>
+              <input id="subtitles-enabled" type="checkbox" role="switch" checked disabled>
+            </label>
+            <p id="subtitle-status" role="status" hidden></p>
+            <div id="subtitle-adjustments" hidden>
+              <div class="adjustment-label">
+                <span>字幕时间轴微调</span>
+                <button type="button" data-shift="0" class="text-button" title="重置字幕时间偏移">复位归零</button>
+              </div>
+              <div class="shift-actions" aria-label="调整字幕时间">
+                <button type="button" data-shift="-0.5" title="字幕提前 0.5 秒">−0.5s</button>
+                <button type="button" data-shift="-0.1" title="字幕提前 0.1 秒">−0.1s</button>
+                <output id="subtitle-offset" aria-live="polite">0 秒</output>
+                <button type="button" data-shift="0.1" title="字幕延后 0.1 秒">+0.1s</button>
+                <button type="button" data-shift="0.5" title="字幕延后 0.5 秒">+0.5s</button>
+              </div>
+            </div>
+            <div class="subtitle-actions">
+              <button id="import-subtitles" type="button" class="import-button" disabled>
+                <span aria-hidden="true">＋</span> 导入本地字幕 (.srt / .ass)
+              </button>
+              <button id="clear-subtitles" type="button" class="text-button danger-text" hidden>移除字幕</button>
+              <input id="subtitle-file" type="file" accept=".srt,.vtt,.ass,.ssa" hidden>
+            </div>
+          </div>
+          <p class="pane-tip">播放器弹新窗口可在「本站净化」或概览页直接开启拦截。</p>
+        </section>
+
+        <!-- 搜图与文档 -->
+        <section id="pane-tools" class="pane" role="tabpanel" data-pane="tools" hidden>
+          <div class="launch-row">
+            <button class="launch-btn" type="button" data-action="image-search" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v13a2 2 0 0 0 2 2h13"/><path d="M18 21.5v-13a2 2 0 0 0-2-2H3"/><circle cx="11.5" cy="11.5" r="2.2"/></svg></span>
+              <span class="launch-copy"><b>截图搜图</b><small>框选画面多平台搜索</small></span>
+            </button>
+            <button class="launch-btn" type="button" data-action="markdown">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6.5 15V9l2.8 3 2.8-3v6"/><path d="M16 9v6m0 0-2.2-2.2M16 15l2.2-2.2"/></svg></span>
+              <span class="launch-copy"><b>Markdown 阅读器</b><small>提取本页 / 打开 .md</small></span>
+            </button>
+          </div>
+
+          <div class="pane-head">
+            <h2>搜图平台</h2>
+            <button type="button" id="engines-all" class="link-btn">全选</button>
+          </div>
+          <div id="engine-list" class="card engine-list"></div>
+          <p id="engine-status" class="pane-tip">勾选的平台会在截图后同时搜索，偏好自动保存。</p>
+        </section>
+
+        <!-- 纪念币 -->
+        <section id="pane-coin" class="pane" role="tabpanel" data-pane="coin" hidden>
+          <div class="launch-row">
+            <button class="launch-btn launch-wide" type="button" data-action="coin-calendar">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/><circle cx="12" cy="15" r="2.6"/></svg></span>
+              <span class="launch-copy">
+                <b>打开纪念币日历 <span class="coin-status-badge" data-coin-badge hidden></span></b>
+                <small data-coin-hint>每日定时检查央行公告 · 日历查看预约与兑换</small>
+              </span>
+              <span class="arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <div class="pane-head">
+            <h2>定时检查</h2>
+            <button type="button" id="coin-check-now" class="link-btn">立即检查</button>
+          </div>
+          <div class="card form-card" id="coin-settings">
+            <label class="setting">
+              <span class="setting-copy">
+                <span class="setting-name">每日自动检查</span>
+                <span class="setting-desc" id="coin-next-time">定时访问央行官网获取最新公告</span>
+              </span>
+              <input type="checkbox" role="switch" data-coin="enabled" disabled>
+            </label>
+            <label class="form-row">
+              <span class="form-label">检查时间</span>
+              <input type="time" data-coin="checkTime" class="time-input" disabled>
+            </label>
+            <div class="form-row form-switches">
+              <label class="mini-switch"><span>新公告通知</span><input type="checkbox" role="switch" data-coin="notifyNew" disabled></label>
+              <label class="mini-switch"><span>预约前提醒</span><input type="checkbox" role="switch" data-coin="notifyReserveSoon" disabled></label>
+              <label class="mini-switch"><span>图标角标</span><input type="checkbox" role="switch" data-coin="showBadge" disabled></label>
+            </div>
+          </div>
+          <p id="coin-status" class="pane-tip">常驻省份与筛选偏好可在日历页面右上角设置。</p>
+        </section>
+
+        <!-- 地址填表 -->
+        <section id="pane-address" class="pane" role="tabpanel" data-pane="address" hidden>
+          <div class="launch-row">
+            <button id="addr-fill-now" class="launch-btn" type="button" disabled>
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg></span>
+              <span class="launch-copy">
+                <b>一键补齐本页</b>
+                <small id="addr-fill-hint">正在检测当前页地址表单…</small>
+              </span>
+            </button>
+            <button class="launch-btn" type="button" data-action="address-book">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M12 7v5M9.5 9.5h5"/></svg></span>
+              <span class="launch-copy">
+                <b>管理地址簿</b>
+                <small>双语编辑 · 粘贴智能拆分</small>
+              </span>
+              <span class="arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <div id="addr-detect-status" class="addr-detect-banner" hidden>
+            <span id="addr-detect-text"></span>
+            <button id="addr-undo-btn" type="button" class="link-btn" hidden>撤销填写</button>
+          </div>
+
+          <div class="pane-head">
+            <h2>地址档案 <span id="addr-profile-count" class="count-tag">0 套</span></h2>
+            <div class="segmented" id="addr-lang-group" role="group" aria-label="本次补齐语言">
+              <button type="button" data-fill-lang="auto" aria-pressed="true">自动</button>
+              <button type="button" data-fill-lang="zh" aria-pressed="false">中文</button>
+              <button type="button" data-fill-lang="en" aria-pressed="false">EN</button>
+            </div>
+          </div>
+
+          <div id="addr-quick-paste" class="card quick-paste-card" hidden>
+            <textarea id="addr-quick-paste-input" rows="2" placeholder="粘贴一段中文或英文地址，自动拆解保存（例：张三 13800138000 北京市朝阳区建国路88号 100022）"></textarea>
+            <div class="quick-paste-foot">
+              <span class="form-hint">仅存本机浏览器 · Ctrl + Enter 保存</span>
+              <button id="addr-quick-paste-btn" type="button" class="addr-quick-cta is-primary">智能解析并保存</button>
+            </div>
+          </div>
+
+          <div id="addr-profile-list" class="card addr-list"></div>
+
+          <div class="pane-head"><h2>自动检测与补齐</h2></div>
+          <div class="card form-card">
+            <div class="form-row form-switches">
+              <label class="mini-switch"><span>自动检测表单</span><input id="addr-opt-enabled" type="checkbox" role="switch"></label>
+              <label class="mini-switch"><span>页内轻浮条</span><input id="addr-opt-floating" type="checkbox" role="switch"></label>
+              <label class="mini-switch"><span>自动静默补齐</span><input id="addr-opt-silent" type="checkbox" role="switch"></label>
+              <label class="mini-switch"><span>覆盖已有内容</span><input id="addr-opt-overwrite" type="checkbox" role="switch"></label>
+              <label class="mini-switch" id="addr-opt-ignore-wrap" hidden><span>本站不弹窗</span><input id="addr-opt-ignore-site" type="checkbox" role="switch"></label>
+            </div>
+          </div>
+        </section>
+
+        <!-- 自动签到 -->
+        <section id="pane-checkin" class="pane" role="tabpanel" data-pane="checkin" hidden>
+          <div class="pane-head">
+            <h2>签到项目 <span id="checkin-project-count" class="count-tag"></span></h2>
+          </div>
+          <div id="checkin-project-tabs" class="checkin-project-tabs" role="tablist" aria-label="签到项目列表"></div>
+
+          <div id="checkin-huawei-panel" class="checkin-panel">
+            <div class="card hw-hero-card">
+              <div class="hw-hero-main">
+                <div class="hw-hero-top">
+                  <span id="hw-account-dot" class="hw-dot" aria-hidden="true"></span>
+                  <b id="hw-account-title" class="hw-account-title">华为云成长中心</b>
+                  <span id="hw-points-pill" class="hw-points-pill" hidden>0 积分</span>
+                </div>
+                <p id="hw-hero-sub" class="hw-hero-sub">正在读取今日任务状态…</p>
+              </div>
+              <div class="hw-hero-actions">
+                <button id="hw-run-now" type="button" class="addr-quick-cta is-primary">一键签到</button>
+                <button id="hw-open-grow" type="button" class="link-btn">打开原站 ↗</button>
+              </div>
+            </div>
+
+            <div id="hw-action-banner" class="hw-warn-banner" hidden>
+              <span id="hw-action-banner-text"></span>
+              <button id="hw-action-banner-btn" type="button" class="hw-mini-btn is-warm">去处理 ↗</button>
+            </div>
+
+            <div class="pane-head">
+              <h2>每日任务 <span id="hw-today-count" class="count-tag">0/4</span></h2>
+              <button type="button" id="hw-sync-now" class="link-btn">刷新状态</button>
+            </div>
+            <div id="hw-task-list" class="card hw-task-list" role="list"></div>
+
+            <div class="pane-head">
+              <h2>定时自动签到</h2>
+              <span class="pane-sub">错过自动补跑</span>
+            </div>
+            <div class="card form-card" id="hw-settings">
+              <label class="setting">
+                <span class="setting-copy">
+                  <span class="setting-name">每日自动执行已勾选项目</span>
+                  <span class="setting-desc" id="hw-next-time">每日定时在后台静默完成签到，错过开机将自动补跑</span>
+                </span>
+                <input type="checkbox" role="switch" data-hw="enabled" disabled>
+              </label>
+              <label class="form-row">
+                <span class="form-label">执行时间</span>
+                <input type="time" data-hw="runTime" class="time-input" disabled>
+              </label>
+              <div class="form-row form-switches">
+                <label class="mini-switch"><span>完成通知</span><input type="checkbox" role="switch" data-hw="notifyOnComplete" disabled></label>
+                <label class="mini-switch"><span>需处理提醒</span><input type="checkbox" role="switch" data-hw="notifyOnActionNeeded" disabled></label>
+                <label class="mini-switch" title="登录过期时点击通知扫码登录，回到成长中心自动跑完今日 4 项任务"><span>登录后自动续跑</span><input type="checkbox" role="switch" data-hw="autoResumeAfterLogin" disabled></label>
+              </div>
+            </div>
+            <p id="hw-status" class="pane-tip">错过设定时间下午开机或唤醒会自动补跑；登录过期时点通知扫码（约 3 秒），回到成长中心后将自动接管跑完今日 4 项任务。</p>
+          </div>
+
+          <div id="checkin-site-panel" class="checkin-panel" hidden>
+            <div class="card hw-hero-card">
+              <div class="hw-hero-main">
+                <b id="checkin-site-title" class="hw-account-title"></b>
+                <p id="checkin-site-status" class="hw-hero-sub" role="status"></p>
+              </div>
+              <div class="hw-hero-actions">
+                <button id="checkin-site-run" class="addr-quick-cta is-primary" type="button">立即签到</button>
+                <button id="checkin-site-open" class="link-btn" type="button">打开原站 ↗</button>
+              </div>
+            </div>
+            <div class="card form-card">
+              <label class="setting">
+                <span class="setting-copy">
+                  <span class="setting-name">每日自动签到</span>
+                  <span class="setting-desc">已过定时时间时，Chrome 会立即补跑当天的签到。</span>
+                </span>
+                <input id="checkin-site-enabled" type="checkbox" role="switch" disabled>
+              </label>
+              <label class="form-row">
+                <span class="form-label">执行时间（北京时间）</span>
+                <input id="checkin-site-time" type="time" class="time-input" required disabled>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- 本站净化 -->
+        <section id="pane-purify" class="pane" role="tabpanel" data-pane="purify" hidden>
+          <div class="pane-head">
+            <h2>净化与拦截</h2>
+            <span class="pane-sub">仅对当前网站生效</span>
+          </div>
+          <div class="card site-settings">
+            <label class="setting" title="点击播放器或播放按钮时阻止弹出新标签页（MissAV 默认开启）">
+              <span class="setting-copy">
+                <span class="setting-name">拦截新标签页</span>
+                <span class="setting-desc">点击播放器播放时阻止弹出新窗口（MissAV 默认开启）</span>
+              </span>
+              <input id="enabled" type="checkbox" role="switch" disabled>
+            </label>
+            <label class="setting" title="屏蔽当前域名及其子域名上的广告">
+              <span class="setting-copy">
+                <span class="setting-name">屏蔽页面广告</span>
+                <span class="setting-desc">拦截常见广告请求并隐藏广告区块</span>
+              </span>
+              <input id="ads-enabled" type="checkbox" role="switch" checked disabled>
+            </label>
+          </div>
+          <p id="status" class="notice" role="status"></p>
+
+          <div class="pane-head"><h2>使用说明</h2></div>
+          <div class="card tip-card">
+            <p>更新扩展后请刷新已打开的网页以确保内容脚本同步生效。</p>
+            <p>如需主动在新标签页打开链接，可使用鼠标中键或按住 Ctrl / ⌘ 点击。</p>
+          </div>
+        </section>
+      </div>
+
+      <div id="tool-status" class="toast" role="status" aria-live="polite" hidden>
+        <span class="toast-text"></span>
+        <button type="button" class="toast-action" hidden></button>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
