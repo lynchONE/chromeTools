@@ -2,6 +2,11 @@ const assert = require("node:assert/strict");
 const core = require("../latency-core.js");
 const cfg = core.config({ keywords: "东京， ARM ,arm", exclude: "月抛", enabled: true, probes: ["中国电信"] });
 assert.deepEqual(cfg.keywords, ["东京", "arm"]);
+for (const [n, sizes] of [[1, [1]], [10, [10]], [11, [10, 1]], [20, [10, 10]], [23, [10, 10, 3]]]) {
+  const lines = core.probes.slice(0, n);
+  assert.deepEqual(core.batches(lines).map(part => part.length), sizes);
+  assert.deepEqual(core.batches(lines).flat(), lines);
+}
 assert(core.matches({ name: "jp", tags: "ARM" }, cfg));
 assert(!core.matches({ name: "东京月抛" }, cfg));
 assert(!core.matches({ name: "新加坡" }, cfg));

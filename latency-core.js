@@ -11,6 +11,13 @@ const latencyCore = (() => {
     大洋洲: ["悉尼"]
   };
   const probes = Object.values(groups).flat();
+  // 部署页选中第 11 条时会自动移除最早选中的线路。
+  const batchSize = 10;
+  function batches(lines) {
+    const parts = [];
+    for (let i = 0; i < lines.length; i += batchSize) parts.push(lines.slice(i, i + batchSize));
+    return parts;
+  }
   const defaults = {
     keywords: [], exclude: [], probes: groups.国内三网, enabled: false,
     times: ["08:00", "12:30", "20:00"], limit: 10, concurrency: 2,
@@ -112,6 +119,6 @@ const latencyCore = (() => {
     return rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.loss - b.loss ||
       b.records.length - a.records.length || a.name.localeCompare(b.name, "zh-CN"));
   }
-  return { url, keys, groups, probes, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank };
+  return { url, keys, groups, probes, batchSize, batches, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank };
 })();
 if (typeof module !== "undefined") module.exports = latencyCore;

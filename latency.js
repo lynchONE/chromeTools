@@ -32,6 +32,9 @@
   function drawLines() {
     $("picked").replaceChildren();
     for (const p of lines) add($("picked"), "span", p);
+    const batches = core.batches(lines);
+    $("batch-note").hidden = batches.length <= 1;
+    $("batch-note").textContent = "每台分 " + batches.length + " 批测试，每批最多 " + core.batchSize + " 条，合并为一条记录。";
   }
   function drawWeight() {
     $("weights").textContent = "延迟 " + fields.weight.value + "% · 稳定 " + (100 - fields.weight.value) + "%";
@@ -175,8 +178,10 @@
   const boxes = [...$("line-list").querySelectorAll("input")];
   const checked = () => boxes.filter(b => b.checked).map(b => b.value);
   function count() {
-    $("line-count").textContent = "已选 " + checked().length + " 条";
-    $("confirm").disabled = !checked().length;
+    const lines = checked();
+    $("line-count").textContent = "已选 " + lines.length + " 条" +
+      (lines.length > core.batchSize ? " · 分 " + core.batches(lines).length + " 批" : "");
+    $("confirm").disabled = !lines.length;
   }
   function select(names) {
     boxes.forEach(b => { b.checked = names.includes(b.value); });

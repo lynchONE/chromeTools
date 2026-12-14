@@ -35,10 +35,11 @@
     throw new Error("部署页加载超时，请检查网络或登录状态。");
   }
 
-  async function request(job, tabId, host) {
+  async function request(job, tabId, host, probes = job.cfg.probes) {
     guard(job);
     let timer;
-    const message = { type: "quiet-play:latency-worker", action: host ? "measure" : "discover", config: job.cfg, host };
+    const message = { type: "quiet-play:latency-worker", action: host ? "measure" : "discover",
+      config: { ...job.cfg, probes }, host };
     try {
       const response = await Promise.race([
         chrome.tabs.sendMessage(tabId, message, { frameId: 0 })
@@ -81,15 +82,37 @@
         state.message = "已匹配 " + state.total + " 台，尚未发起测试。";
         return;
       }
-      state.message = "正在测试";
+      const batches = latencyCore.batches(cfg.probes);
+      state.message = batches.length > 1 ? "正在测试，每台分 " + batches.length + " 批" : "正在测试";
       await put(keys.run, snapshot(job));
       const records = (await get(keys.history) || []).filter(r => r.at > Date.now() - 14 * dayMs);
       let cursor = 0;
       async function worker(index) {
         let tabId = index ? await openTab(job) : first;
+        async function waitInterval() {
+          for (let i = 0; i < cfg.interval && !job.stopped; i++) await sleep(1000);
+          guard(job);
+        }
         while (!job.stopped && cursor < state.total) {
           const host = state.hosts[cursor++];
-          const result = await request(job, tabId, host);
+          const result = { values: {}, timedOut: false };
+          for (const [i, probes] of batches.entries()) {
+            if (!tabId) tabId = await openTab(job);
+            const part = await request(job, tabId, host, probes);
+            if (part.skip) {
+              result.skip = part.skip;
+              break;
+            }
+            Object.assign(result.values, part.values);
+            if (part.timedOut) {
+              result.timedOut = true;
+              // 超时页可能仍在接收上一批的结果，不能用它开始下一批。
+              await closeTab(tabId, job.address);
+              job.tabs.delete(tabId);
+              tabId = null;
+            }
+            if (i + 1 < batches.length) await waitInterval();
+          }
           if (result.skip) {
             state.skipped++;
             state.issues.push(host.name + " · " + result.skip);
@@ -106,13 +129,7 @@
           });
           await save;
           if (cursor >= state.total) break;
-          if (result.timedOut) {
-            await closeTab(tabId, job.address);
-            job.tabs.delete(tabId);
-            tabId = null;
-          }
-          for (let i = 0; i < cfg.interval && !job.stopped; i++) await sleep(1000);
-          if (!tabId && cursor < state.total) tabId = await openTab(job);
+          await waitInterval();
         }
       }
       const pool = Array.from({ length: Math.min(cfg.concurrency, state.total) }, (_, i) => worker(i));

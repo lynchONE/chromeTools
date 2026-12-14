@@ -100,6 +100,55 @@
     return new Map(buttons(groups).map(b => [text(b), b]).filter(([name]) => name));
   }
 
+  function testPanel() {
+    const section = panel();
+    const start = section && button(section, "开始测试");
+    const box = start?.parentElement?.parentElement;
+    if (!box?.firstElementChild) return null;
+    return { start, box, custom: box.querySelector('input[placeholder*="自定义代码"]'), choices: probeButtons(box) };
+  }
+
+  async function selectProbes(probes, correct) {
+    if (probes.length > core.batchSize) error("本批线路过多，请重新加载扩展后再试。");
+    const initial = await wait(testPanel, "未找到站内测试面板。");
+    if (initial.custom?.value) setInput(initial.custom, "");
+    const missing = probes.filter(p => !initial.choices.has(p));
+    if (missing.length) error("部署页缺少线路 " + missing.join("、") + "，请重新选择线路。");
+    // 先释放预选名额。页面可能重绘控件，每次点击都核对最新状态。
+    for (const want of [false, true]) {
+      for (const name of initial.choices.keys()) {
+        if (probes.includes(name) !== want) continue;
+        const b = testPanel()?.choices.get(name);
+        if (!b) error("部署页线路已改变，未找到 " + name + "。");
+        if (Boolean(selected(b)) === want) continue;
+        if (b.disabled || !core.probes.includes(name)) error("无法切换线路 " + name + "，已停止。");
+        b.click();
+        // 先让页面提交点击后的微任务，避免后台标签页逐条等待节流定时器。
+        await Promise.resolve();
+        await wait(() => {
+          const current = testPanel()?.choices.get(name);
+          return current && Boolean(selected(current)) === want;
+        }, "切换线路 " + name + " 未生效，请检查部署页。", 3000);
+      }
+    }
+    const current = await wait(() => {
+      const state = testPanel();
+      return state && !state.start.disabled && state;
+    }, "站点的「开始测试」按钮不可用，请检查部署页。", 3000);
+    if (!correct()) error("测试前选中的地区、机器或商家已改变，已停止。");
+    if (current.custom?.value) error("部署页仍有自定义线路代码，已停止以免误测。");
+    const checked = [...current.choices].filter(([, b]) => selected(b)).map(([name]) => name);
+    const absent = probes.filter(p => !checked.includes(p));
+    const extra = checked.filter(p => !probes.includes(p));
+    if (absent.length || extra.length) {
+      const reasons = [];
+      if (absent.length) reasons.push("未选中 " + absent.join("、"));
+      if (extra.length) reasons.push("额外选中 " + extra.join("、"));
+      error("部署页" + reasons.join("，") + "，已停止以免误测。");
+    }
+    return current;
+  }
+
   function results(box, probes) {
     const values = {};
     const grid = box.lastElementChild;
@@ -127,26 +176,8 @@
     const open = button(section, "测试延迟");
     if (open && !open.disabled) open.click();
     if (!open && !button(section, "开始测试")) return { skip: "站点未提供测试入口" };
-    const trigger = await wait(() => button(section, "开始测试"), "未找到站内测试面板。");
-    const box = trigger.parentElement.parentElement;
-    const custom = box.querySelector('input[placeholder*="自定义代码"]');
-    if (custom?.value) setInput(custom, "");
-    const choices = probeButtons(box);
-    if (cfg.probes.some(p => !choices.has(p))) error("部分线路不可用，请核对部署页的探测点。");
-    // 先取消站点预选的额外线路，再逐个补选，绝不点击套餐、收藏或部署按钮。
-    for (const want of [false, true]) {
-      for (const name of choices.keys()) {
-        const b = probeButtons(box).get(name);
-        if (cfg.probes.includes(name) !== want || Boolean(selected(b)) === want) continue;
-        if (!b || b.disabled || !core.probes.includes(name)) error("无法确认站点的线路选项，已停止。");
-        b.click();
-        await wait(() => Boolean(selected(probeButtons(box).get(name))) === want, "线路选择未生效。", 3000);
-      }
-    }
-    const checked = [...probeButtons(box)].filter(([, b]) => selected(b)).map(([name]) => name);
-    const start = button(box, "开始测试");
-    if (checked.length !== cfg.probes.length || !checked.every(p => cfg.probes.includes(p)) ||
-        !correct() || !start?.isConnected || start.disabled || custom?.value) error("无法确认测试目标或线路。");
+    const { box, start } = await selectProbes(cfg.probes, correct);
+    if (!start.isConnected || start.disabled) error("测试面板已刷新，请重新测试。");
     const old = JSON.stringify(results(box, cfg.probes));
     let changed = old === "{}";
     start.click();

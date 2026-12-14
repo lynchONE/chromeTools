@@ -1,8 +1,7 @@
-/* 弹窗分页导航与各功能内联配置（阅读偏好 / 搜图平台 / 纪念币定时 / 本站状态） */
+/* 弹窗分页导航与各功能内联配置（阅读偏好 / 搞鸡工具 / 纪念币定时 / 本站状态） */
 
 const popupTabKey = "quiet-play:popup-tab";
 const readerSettingsKey = "quiet-play:reader-settings";
-const imageEnginesKey = "quiet-play:image-engines";
 
 /* ---------- 分页导航 ---------- */
 function switchTab(name) {
@@ -77,6 +76,7 @@ function setupTabs() {
   let saved = "home";
   try { saved = localStorage.getItem(popupTabKey) || "home"; } catch { /* 忽略 */ }
   if (saved === "huawei") saved = "checkin";
+  if (saved === "tools") saved = "servers";
   switchTab(saved);
   setupShortcuts();
 }
@@ -117,9 +117,11 @@ function setupShortcuts() {
   let order = defaults;
   let draft = [];
   try {
-    const saved = JSON.parse(localStorage.getItem(key));
+    const stored = JSON.parse(localStorage.getItem(key));
+    const saved = Array.isArray(stored) ? stored.map(id => id === "image-search" ? "latency" : id) : [];
     if (Array.isArray(saved) && saved.length === limit && new Set(saved).size === limit && saved.every(id => tools.has(id))) {
       order = saved;
+      if (stored.includes("image-search")) localStorage.setItem(key, JSON.stringify(saved));
     }
   } catch { /* 使用默认顺序 */ }
 
@@ -291,54 +293,60 @@ async function setupReaderPrefs() {
   render();
 }
 
-/* ---------- 搜图平台 ---------- */
-async function setupImageEngines() {
-  const list = document.querySelector("#engine-list");
-  const allBtn = document.querySelector("#engines-all");
-  const statusEl = document.querySelector("#engine-status");
-  if (!list || typeof imageSearchEngines === "undefined") return;
-  const ids = Object.keys(imageSearchEngines);
+/* ---------- 搞鸡工具：只在打开分类时读取本机榜单，不触发测速 ---------- */
+function setupServerTools() {
+  const { keys, defaults, rank } = latencyCore;
+  const lines = document.querySelector("#server-lines");
+  const plan = document.querySelector("#server-plan");
+  const status = document.querySelector("#server-run");
+  const ranking = document.querySelector("#server-ranking");
 
-  let selected = ["saucenao", "yandex"];
-  const stored = await chrome.storage.local.get(imageEnginesKey).catch(() => ({}));
-  if (Array.isArray(stored[imageEnginesKey])) {
-    selected = stored[imageEnginesKey].filter(id => ids.includes(id));
-  }
-
-  for (const id of ids) {
-    const label = document.createElement("label");
-    label.className = "engine";
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.value = id;
-    input.checked = selected.includes(id);
-    const name = document.createElement("span");
-    name.textContent = imageSearchEngines[id].name;
-    label.append(input, name);
-    list.append(label);
+  function renderRun(run) {
+    status.textContent = run?.running && run.total ? run.message + " · " + run.done + "/" + run.total + " 台"
+      : run?.message || "尚未测试";
+    status.classList.toggle("is-error", !!run?.error);
   }
 
-  const chosen = () => [...list.querySelectorAll("input:checked")].map(input => input.value);
-  function sync() {
-    const count = chosen().length;
-    allBtn.textContent = count === ids.length ? "取消全选" : "全选";
-    statusEl.textContent = count
-      ? `已选 ${count} 个平台，截图后将同时搜索，偏好自动保存。`
-      : "尚未选择平台，截图后需在搜图页勾选。";
+  async function refresh() {
+    if (currentTab() !== "servers") return;
+    try {
+      const data = await chrome.storage.local.get([keys.config, keys.history, keys.run]);
+      const cfg = data[keys.config] || defaults;
+      lines.textContent = cfg.probes.length <= 3 ? cfg.probes.join("、") : cfg.probes.length + " 条线路";
+      plan.textContent = cfg.enabled ? "北京时间 " + cfg.times.join(" / ") : "未开启";
+      renderRun(data[keys.run]);
+      const top = rank(data[keys.history] || [], cfg).filter(row => row.score !== null).slice(0, 3);
+      ranking.replaceChildren();
+      if (!top.length) {
+        const tip = document.createElement("p");
+        tip.textContent = "暂无上榜机器。打开「独角鲸云延迟榜」，填写关键词后即可测试。";
+        ranking.append(tip);
+      }
+      for (const [index, row] of top.entries()) {
+        const item = document.createElement("div");
+        item.className = "server-row";
+        const name = document.createElement("strong");
+        name.textContent = (index + 1) + ". " + row.name;
+        name.title = row.name + " · " + row.region + " · " + row.seller;
+        const ms = document.createElement("span");
+        ms.textContent = row.ms.toFixed(1) + " ms";
+        const score = document.createElement("b");
+        score.textContent = row.score.toFixed(1) + " 分";
+        item.append(name, ms, score);
+        ranking.append(item);
+      }
+    } catch {
+      ranking.textContent = "读取测速记录失败，请重新打开弹窗。";
+    }
   }
-  async function store() {
-    sync();
-    await chrome.storage.local.set({ [imageEnginesKey]: chosen() }).catch(() => {
-      statusEl.textContent = "平台偏好保存失败，请重试。";
-    });
-  }
-  list.addEventListener("change", store);
-  allBtn.addEventListener("click", () => {
-    const check = chosen().length !== ids.length;
-    for (const input of list.querySelectorAll("input")) input.checked = check;
-    void store();
+
+  document.addEventListener("quiet-play:tab-change", refresh);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || currentTab() !== "servers") return;
+    if (changes[keys.config] || changes[keys.history]) void refresh();
+    else if (changes[keys.run]) renderRun(changes[keys.run].newValue);
   });
-  sync();
+  void refresh();
 }
 
 /* ---------- 纪念币定时设置 ---------- */

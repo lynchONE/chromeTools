@@ -424,7 +424,7 @@ h2 {
 .hint-status.is-alert { color: var(--danger); }
 [data-action="novel"], [data-tool="novel"] { --hue: #119470; }
 [data-action="comic"], [data-tool="comic"] { --hue: #db702f; }
-[data-action="image-search"], [data-tool="image-search"] { --hue: #8954d9; }
+[data-action="latency"], [data-tool="latency"] { --hue: #645ad7; }
 [data-action="markdown"], [data-tool="markdown"] { --hue: #247fb2; }
 [data-action="coin-calendar"], [data-tool="coin-calendar"] { --hue: #c48a20; }
 [data-action="address-book"], #addr-fill-now, [data-tool="address"] { --hue: #df5576; }
@@ -875,47 +875,18 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== 搜图平台 ===== */
-.engine-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-  padding: 9px;
-}
-
-.engine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
-  color: var(--ink-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
-}
-
-.engine:hover {
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-
-.engine:has(input:checked) {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-.engine input {
-  accent-color: var(--accent);
-  margin: 0;
-  width: 14px;
-  height: 14px;
-}
+/* ===== 搞鸡工具 ===== */
+#pane-servers .link-btn { text-decoration: none; }
+#pane-servers .setting { cursor: default; font-size: 12px; align-items: baseline; border-radius: 0; }
+#pane-servers .setting b { flex: none; }
+#pane-servers .setting span { text-align: right; overflow-wrap: anywhere; color: var(--muted); }
+#pane-servers #server-run.is-error { color: var(--danger); }
+#pane-servers .setting + .setting, .server-row + .server-row { border-top: 1px solid var(--line); }
+#server-ranking { font-size: 12px; color: var(--muted); }
+.server-row { display: grid; grid-template-columns: 1fr 76px 64px; gap: 8px; padding: 10px 0; font-variant-numeric: tabular-nums; }
+.server-row strong { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.server-row span, .server-row b { text-align: right; }
+.server-row b { color: var(--accent-strong); }
 
 /* ===== 开关行 ===== */
 .setting {

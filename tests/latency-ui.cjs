@@ -4,7 +4,7 @@ const path = require("node:path");
 const core = require("../latency-core.js");
 
 // 仅模拟部署页可见控件，不访问实际商家，不发出真实测速或下单请求。
-function fixture() {
+function fixture(probes, cap) {
   const choices = {
     SG: ["新加坡 ARM", "月抛 ARM", "无关机器"],
     JP: ["东京二号", "东京三号 ARM", "东京四号 ARM"]
@@ -21,14 +21,27 @@ function fixture() {
       e.target.innerText = "取消";
       const box = document.createElement("div");
       panel.insertBefore(box, panel.lastElementChild);
-      box.innerHTML = '<div><button class="border-blue-600">香港</button><button class="border-blue-600">中国电信</button><button>中国移动</button><button>中国联通</button><button class="border-blue-600">中国电信</button></div><div><input placeholder="自定义代码 (逗号分隔)"><button>开始测试</button></div>';
-      const opts = [...box.firstChild.querySelectorAll("button")];
-      for (const option of opts) option.onclick = () => {
-        for (const o of opts) if (o.innerText === option.innerText) o.classList.toggle("border-blue-600");
-      };
+      box.innerHTML = '<div></div><div><input placeholder="自定义代码 (逗号分隔)"><button>开始测试</button></div>';
+      const selected = new Set(probes.slice(-cap));
+      function renderLines() {
+        const group = box.firstElementChild;
+        group.replaceChildren();
+        for (const line of ["中国电信", ...probes]) {
+          const option = document.createElement("button");
+          option.innerText = line;
+          option.classList.toggle("border-blue-600", selected.has(line));
+          option.onclick = () => {
+            if (!selected.delete(line)) selected.add(line);
+            if (selected.size > cap) selected.delete(selected.values().next().value);
+            queueMicrotask(renderLines);
+          };
+          group.append(option);
+        }
+      }
+      renderLines();
       box.lastChild.querySelector("button").onclick = async e => {
         const start = e.target;
-        const lines = [...new Set(opts.filter(o => o.classList.contains("border-blue-600")).map(o => o.innerText))];
+        const lines = [...selected];
         start.disabled = true;
         start.innerText = "测试中";
         const partial = await window.startProbe(b.querySelector("h4").innerText, lines);
@@ -71,7 +84,7 @@ async function main() {
   try {
     context.setDefaultTimeout(30000);
     const calls = [], errors = [];
-    let concurrent = 0, peak = 0, bad = 0, login = false, partial = false;
+    let concurrent = 0, peak = 0, bad = 0, login = false, partial = false, cap = 10;
     await context.exposeFunction("badClick", () => { bad++; });
     await context.exposeFunction("startProbe", async (host, lines) => {
       calls.push({ host, lines });
@@ -79,16 +92,25 @@ async function main() {
       peak = Math.max(peak, concurrent);
       await new Promise(resolve => setTimeout(resolve, 1800));
       concurrent--;
-      return partial;
+      return partial && lines.length === 10;
     });
-    const html = '<!doctype html><meta charset="utf-8"><h2>新建实例</h2><section><input placeholder="搜索母鸡/套餐/Tag 关键字..."><button id="region-SG">新加坡</button><button id="region-JP">日本</button><div id="noMatch" hidden>没有找到相关地区</div></section><div><div><div><h3>选择母鸡</h3></div></div><div id="cards"></div></div><section id="config"></section><script>(' + fixture.toString() + ')()</script>';
+    const html = () => '<!doctype html><meta charset="utf-8"><h2>新建实例</h2><section><input placeholder="搜索母鸡/套餐/Tag 关键字..."><button id="region-SG">新加坡</button><button id="region-JP">日本</button><div id="noMatch" hidden>没有找到相关地区</div></section><div><div><div><h3>选择母鸡</h3></div></div><div id="cards"></div></div><section id="config"></section><script>(' + fixture.toString() + ')(' + JSON.stringify(core.probes) + ',' + cap + ')</script>';
     await context.route(/^https?:/, route => route.request().url().startsWith(core.url)
-      ? route.fulfill({ contentType: "text/html; charset=utf-8", body: login ? '<input type="password">' : html })
+      ? route.fulfill({ contentType: "text/html; charset=utf-8", body: login ? '<input type="password">' :
+        html() })
       : route.abort());
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+    for (const menu of [false, true]) {
+      const popup = await context.newPage();
+      await popup.goto(new URL("/popup.html", worker.url()).href);
+      if (menu) await popup.getByRole("tab", { name: "搞鸡工具" }).click();
+      const opened = context.waitForEvent("page");
+      await popup.getByRole("button", { name: menu ? /独角鲸云延迟榜/ : /云机延迟榜/ }).click();
+      const ranking = await opened;
+      await ranking.waitForURL(new URL("/latency.html", worker.url()).href);
+      await ranking.close();
+    }
     const site = await context.newPage();
-    await site.goto(new URL("/popup.html", worker.url()).href);
-    assert.equal(await site.getByRole("link", { name: "延迟榜" }).getAttribute("href"), "latency.html");
     await site.goto(core.url);
     const pending = context.waitForEvent("page");
     await site.locator("#qp-latency-open").click();
@@ -148,9 +170,9 @@ async function main() {
     await page.locator("#schedule").filter({ hasText: /08:00/ }).waitFor();
     const alarm = await worker.evaluate(() => chrome.alarms.get("quiet-play:latency"));
     assert(alarm.scheduledTime > Date.now());
-    // 在隔离配置中唤醒真实闹钟，模拟刚错过一个时间点，第二条线路未返回。
+    // 模拟刚错过一个时间点，首批有一条未返回，超时后下一批仍应成功。
     partial = true;
-    const due = await worker.evaluate(async keys => {
+    const due = await worker.evaluate(async ({ keys, probes }) => {
       const cfg = (await chrome.storage.local.get(keys.config))[keys.config];
       const now = new Date(Date.now() + 28800000).toISOString().slice(11, 16);
       const index = now < "10:00" ? 0 : now < "16:00" ? 1 : 2;
@@ -158,25 +180,51 @@ async function main() {
       cfg.times[index] = now;
       cfg.limit = 1;
       cfg.timeout = 10;
+      cfg.interval = 1;
+      cfg.probes = probes;
       await chrome.storage.local.set({ [keys.config]: cfg, [keys.slot]: "" });
       await chrome.alarms.create("quiet-play:latency", { when: Date.now() + 150 });
       return index;
-    }, core.keys);
+    }, { keys: core.keys, probes: core.probes.slice(0, 11) });
     await page.locator("#stop").waitFor();
     await waitStatus(/本轮完成/);
     const state = await worker.evaluate(keys => chrome.storage.local.get(Object.values(keys)), core.keys);
     const last = state[core.keys.history].at(-1);
     assert.equal(last.slot, due);
     assert.equal(last.values["中国电信"].loss, 20);
-    assert.equal(last.values["中国移动"], null);
+    assert.equal(last.values["孟买"], null);
+    assert.equal(last.values["洛杉矶"].ms, 46.9);
     assert.equal(state[core.keys.run].issues.length, 1);
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 5);
     partial = false;
     await page.reload();
     await page.locator('[name="enabled"]:checked').waitFor();
     await page.locator('[name="enabled"]').uncheck();
     await page.click("#save");
     await page.locator("#schedule").filter({ hasText: /未开启/ }).waitFor();
+    await page.fill('[name="limit"]', "1");
+    await page.fill('[name="interval"]', "1");
+    await page.click("#choose");
+    for (const input of await page.locator("#line-list input").all()) await input.check();
+    assert.match(await page.locator("#line-count").innerText(), /23 条.*3 批/);
+    await page.click("#confirm");
+    await page.locator("#batch-note").filter({ hasText: /分 3 批/ }).waitFor();
+    await page.click("#run");
+    await page.locator("#stop").waitFor();
+    await waitStatus(/本轮完成，成功 1 台/);
+    const multi = calls.slice(5);
+    assert.deepEqual(multi.map(c => c.lines.length), [10, 10, 3]);
+    assert.deepEqual(multi.flatMap(c => c.lines), core.probes);
+    assert(multi.every(c => c.host === "新加坡 ARM"));
+    const history = await worker.evaluate(async key => (await chrome.storage.local.get(key))[key], core.keys.history);
+    assert.equal(history.length, 5);
+    assert.deepEqual(Object.keys(history.at(-1).values).sort(), [...core.probes].sort());
+    assert(Object.values(history.at(-1).values).every(Boolean));
+    cap = 9;
+    await page.click("#run");
+    await waitStatus(/未选中 中国电信/);
+    assert.equal(calls.length, 8, "站点踢掉线路后不得启动测试");
+    assert.equal(bad, 0);
     await page.click("#run");
     await page.locator("#stop").click();
     await waitStatus(/已停止/);
@@ -185,7 +233,7 @@ async function main() {
     await waitStatus(/登录/);
     assert.equal(context.pages().filter(p => p.url().startsWith(core.url)).length, 1);
     assert.deepEqual(errors, []);
-    console.log("部署页入口、筛选、预览、双路并发、线路选择、排名、计划、停止与登录异常测试通过");
+    console.log("部署页入口、筛选、预览、双路并发、线路分批合并与误测拦截、排名、计划、停止与登录异常测试通过");
   } finally { await context.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

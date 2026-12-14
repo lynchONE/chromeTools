@@ -38,6 +38,7 @@
             <label>排除关键词<input name="exclude" placeholder="可选，例如 测试机，月抛" maxlength="610"></label>
             <div class="bar row"><strong>探测线路</strong><button type="button" class="text push" id="choose">选择线路</button></div>
             <div class="chips" id="picked"></div>
+            <p id="batch-note" hidden></p>
           </section>
           <section>
             <div class="bar"><h2>定时测试</h2><input type="checkbox" name="enabled" class="push" role="switch" aria-label="启用定时测试"></div>
@@ -53,7 +54,7 @@
             <div class="params">
               <label>每轮上限（台）<input type="number" name="limit" min="1" max="30" required></label>
               <label>并发数（1–4）<input type="number" name="concurrency" min="1" max="4" required></label>
-              <label>单机超时（秒）<input type="number" name="timeout" min="10" max="120" required></label>
+              <label>每批超时（秒）<input type="number" name="timeout" min="10" max="120" required></label>
               <label>同路间隔（秒）<input type="number" name="interval" min="1" max="60" required></label>
             </div>
             <label><span class="bar">评分权重 <output class="push" id="weights"></output></span>
