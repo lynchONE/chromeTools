@@ -2,7 +2,7 @@
 
 浏览器测试需要 Playwright 和已安装的 Chromium。可用 `PLAYWRIGHT_MODULE` 指定现有 Playwright 模块路径，用 `CHROMIUM_PATH` 指定 Chromium 可执行文件。
 
-`node tests/latency.cjs` 验证关键词、定时、线路分批和评分。`node tests/latency-ui.cjs` 在隔离浏览器中使用模拟部署页，验证从概览和「搞鸡工具」打开独角鲸云延迟榜、并发测速、分批合并、部分超时和误测拦截。
+`node tests/latency.cjs` 验证关键词、定时、价格、线路分批和评分。`node tests/latency-service.cjs` 用模拟消息验证 38 台机器的四路队列、去重、启动重试、故障隔离和限流停止。`node tests/latency-ui.cjs` 在隔离浏览器中使用模拟部署页，验证延迟榜入口、全量预览、进度、并发测速、分批合并、部分超时、误测拦截、起价及 23 条线路的宽窄屏展示。
 
 `node tests/site-checkin.cjs` 使用相同的 Playwright 和 Chromium 配置，验证 WorkBuddy 和 NodeSeek 的弹窗入口、独立设置、已签到识别、登录和验证提示、当日定时补跑以及临时标签页清理。两个站点使用本地响应替身。
 

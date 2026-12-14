@@ -16,16 +16,17 @@
     if (job.stopped) throw new Error("测试已停止。");
   }
 
-  async function openTab(job) {
+  async function openTab(job, channel) {
     guard(job);
     const tab = await chrome.tabs.create({ url: job.address, active: false });
+    channel.id = tab.id;
     job.tabs.add(tab.id);
     await put(keys.run, snapshot(job));
     for (let i = 0; i < 80; i++) {
       guard(job);
       const current = await chrome.tabs.get(tab.id);
       if (current.status === "complete" && !current.pendingUrl && current.url !== "about:blank") {
-        if (current.url !== job.address) throw new Error("请先在独角鲸云完成登录，再重新测试。");
+        if (current.url !== job.address) throw Object.assign(new Error("请先在独角鲸云完成登录，再重新测试。"), { fatal: true });
         // complete 可能早于 document_idle，确认脚本就绪后才发出唯一一次任务。
         const ready = await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:latency-ready" }, { frameId: 0 }).catch(() => false);
         if (ready === true) return tab.id;
@@ -35,22 +36,25 @@
     throw new Error("部署页加载超时，请检查网络或登录状态。");
   }
 
-  async function request(job, tabId, host, probes = job.cfg.probes) {
+  async function request(job, tabId, task) {
     guard(job);
     let timer;
-    const message = { type: "quiet-play:latency-worker", action: host ? "measure" : "discover",
-      config: { ...job.cfg, probes }, host };
+    const message = { type: "quiet-play:latency-worker", ...task,
+      config: { ...job.cfg, probes: task.probes || job.cfg.probes } };
     try {
       const response = await Promise.race([
         chrome.tabs.sendMessage(tabId, message, { frameId: 0 })
-          .catch(() => { throw new Error("测速页已关闭或无法连接，请确认站点已登录。"); }),
+          .catch(() => { throw new Error("测速页已关闭或无法连接。"); }),
         new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("部署页操作超时，请缩小关键词范围或检查登录状态。")),
-            host ? (job.cfg.timeout + 50) * 1000 : 180000);
+          timer = setTimeout(() => reject(new Error("部署页操作超时。")),
+            task.host ? (job.cfg.timeout + 60) * 1000 : 45000);
         })
       ]);
       guard(job);
-      if (!response || response.error) throw new Error(response?.error || "站点未返回测速结果。");
+      if (!response || response.error) {
+        throw Object.assign(new Error(response?.error || "站点未返回测速结果。"),
+          { fatal: response?.fatal, beforeStart: response?.started === false });
+      }
       return response;
     } finally {
       clearTimeout(timer);
@@ -59,6 +63,71 @@
 
   function snapshot(job) {
     return { ...job.state, tabs: [...job.tabs], address: job.address };
+  }
+
+  async function pause(job) {
+    for (let i = 0; i < job.cfg.interval && !job.stopped; i++) await sleep(1000);
+    guard(job);
+  }
+
+  async function resetTab(job, channel) {
+    if (!channel.id) return;
+    await closeTab(channel.id, job.address);
+    job.tabs.delete(channel.id);
+    channel.id = null;
+  }
+
+  // 同一并发页串行处理任务。只有明确尚未点击「开始测试」时才允许重试。
+  async function perform(job, channel, task) {
+    for (let i = 0; ; i++) {
+      guard(job);
+      let sent = false;
+      try {
+        if (!channel.id) await openTab(job, channel);
+        sent = true;
+        const response = await request(job, channel.id, task);
+        if (response.timedOut) await resetTab(job, channel);
+        return response;
+      } catch (err) {
+        guard(job);
+        if (err.fatal) throw err;
+        await resetTab(job, channel);
+        if (i >= job.cfg.retries || (task.host && sent && !err.beforeStart)) {
+          return { failure: /[一-龥]/.test(err.message) ? err.message : "页面加载失败" };
+        }
+        job.state.retried++;
+        await pause(job);
+      }
+    }
+  }
+
+  async function discover(job, channel) {
+    const { cfg, state } = job;
+    const seen = new Set();
+    // 各地区独立计时，较宽的关键词不会因整次搜索超过固定时限而中断。
+    for (const [i, word] of cfg.keywords.entries()) {
+      state.message = "查找关键词 " + (i + 1) + "/" + cfg.keywords.length + " · " + word;
+      await put(keys.run, snapshot(job));
+      const result = await perform(job, channel, { action: "regions", word });
+      if (result.failure) {
+        state.issues.push(word + " · " + result.failure);
+        continue;
+      }
+      for (const [j, code] of result.codes.entries()) {
+        const part = await perform(job, channel, { action: "discover", word, code });
+        if (part.failure) state.issues.push(word + " · " + code + " · " + part.failure);
+        for (const host of part.hosts || []) {
+          if (seen.has(host.id)) continue;
+          seen.add(host.id);
+          state.hosts.push({ ...host, word });
+        }
+        state.total = seen.size;
+        state.message = "正在筛选「" + word + "」· 地区 " + (j + 1) + "/" + result.codes.length;
+        await put(keys.run, snapshot(job));
+      }
+    }
+    state.scanning = false;
+    state.incomplete = state.issues.length > 0;
   }
 
   async function execute(job) {
@@ -70,12 +139,11 @@
     }, 15000);
     try {
       await put(keys.run, snapshot(job));
-      const first = await openTab(job);
-      const { hosts } = await request(job, first);
-      state.hosts = hosts.slice(0, cfg.limit);
-      state.total = state.hosts.length;
+      const first = {};
+      await discover(job, first);
       if (!state.total) {
-        state.message = "没有匹配的机器，请调整关键词后重试。";
+        state.error = state.incomplete;
+        state.message = state.incomplete ? "部分地区读取失败，未找到可测机器。请查看匹配清单。" : "没有匹配的机器，请调整关键词后重试。";
         return;
       }
       if (state.preview) {
@@ -83,53 +151,50 @@
         return;
       }
       const batches = latencyCore.batches(cfg.probes);
-      state.message = batches.length > 1 ? "正在测试，每台分 " + batches.length + " 批" : "正在测试";
+      state.message = "正在测试 · 共匹配 " + state.total + " 台" + (batches.length > 1 ? "，每台分 " + batches.length + " 批" : "");
       await put(keys.run, snapshot(job));
       const records = (await get(keys.history) || []).filter(r => r.at > Date.now() - 14 * dayMs);
       let cursor = 0;
       async function worker(index) {
-        let tabId = index ? await openTab(job) : first;
-        async function waitInterval() {
-          for (let i = 0; i < cfg.interval && !job.stopped; i++) await sleep(1000);
-          guard(job);
-        }
+        const channel = index ? {} : first;
         while (!job.stopped && cursor < state.total) {
-          const host = state.hosts[cursor++];
-          const result = { values: {}, timedOut: false };
+          const pos = cursor++;
+          const host = state.hosts[pos];
+          const values = {};
+          let skip = false;
           for (const [i, probes] of batches.entries()) {
-            if (!tabId) tabId = await openTab(job);
-            const part = await request(job, tabId, host, probes);
-            if (part.skip) {
-              result.skip = part.skip;
+            state.outcomes[pos] = "测试中 " + (i + 1) + "/" + batches.length;
+            await put(keys.run, snapshot(job));
+            const part = await perform(job, channel, { action: "measure", host, probes });
+            if (part.skip || part.failure) {
+              skip = !!part.skip;
+              state.issues.push(host.name + " · " + (part.skip || part.failure));
               break;
             }
-            Object.assign(result.values, part.values);
-            if (part.timedOut) {
-              result.timedOut = true;
-              // 超时页可能仍在接收上一批的结果，不能用它开始下一批。
-              await closeTab(tabId, job.address);
-              job.tabs.delete(tabId);
-              tabId = null;
-            }
-            if (i + 1 < batches.length) await waitInterval();
+            Object.assign(host, part.cost);
+            Object.assign(values, part.values);
+            if (part.timedOut) state.issues.push(host.name + " · 第 " + (i + 1) + " 批超时，缺失线路按失败计");
+            if (i + 1 < batches.length) await pause(job);
           }
-          if (result.skip) {
-            state.skipped++;
-            state.issues.push(host.name + " · " + result.skip);
-          } else {
-            records.push({ host, at: Date.now(), slot: state.slot, values: result.values });
-            if (result.timedOut) state.issues.push(host.name + " · 结果超时，缺失线路按失败计");
-            if (Object.values(result.values).some(Boolean)) state.success++;
+          const measured = Object.keys(values).length;
+          const ok = Object.values(values).filter(Boolean).length;
+          if (measured) {
+            const record = { host, at: Date.now(), slot: state.slot, values };
+            if (measured < cfg.probes.length) record.requested = cfg.probes;
+            records.push(record);
           }
+          if (ok) state.success++;
+          else if (!measured && skip) state.skipped++;
+          state.outcomes[pos] = ok ? (ok === cfg.probes.length ? "完成" : "部分成功 " + ok + "/" + cfg.probes.length)
+            : (!measured && skip ? "跳过" : "失败");
           state.done++;
-          // 各并发页共用一条写入队列，防止慢写覆盖更新的样本。
-          save = save.then(async () => {
-            await put(keys.history, records.slice(-1800));
-            await put(keys.run, snapshot(job));
-          });
+          // 并发结果按完成顺序写入，防止慢写覆盖更新的样本。
+          save = save.then(() => chrome.storage.local.set({
+            [keys.history]: records.slice(-1800), [keys.run]: snapshot(job)
+          }));
           await save;
           if (cursor >= state.total) break;
-          await waitInterval();
+          await pause(job);
         }
       }
       const pool = Array.from({ length: Math.min(cfg.concurrency, state.total) }, (_, i) => worker(i));
@@ -154,6 +219,7 @@
       }
       await Promise.all([...job.tabs].map(id => closeTab(id, job.address)));
       await save.catch(() => {});
+      state.outcomes = state.outcomes.map(s => s?.startsWith("测试中") ? "已中断" : s);
       await put(keys.run, { ...state, running: false, finished: Date.now() });
     }
   }
@@ -163,7 +229,7 @@
     const job = {
       cfg, address: url + "#qp-latency-" + crypto.randomUUID(), tabs: new Set(),
       state: { running: true, preview, slot, at: Date.now(), hosts: [], total: 0, done: 0, success: 0,
-        skipped: 0, issues: [], message: "正在按关键词查找机器…" }
+        skipped: 0, retried: 0, scanning: true, outcomes: [], issues: [], message: "正在按关键词查找机器…" }
     };
     active = job;
     void execute(job).catch(() => console.error("延迟测试结果保存失败。")).finally(() => { active = null; });
@@ -177,9 +243,10 @@
   }
 
   async function reconcile() {
-    const cfg = await get(keys.config);
-    if (!cfg?.enabled) return chrome.alarms.clear(alarm);
-    const plan = schedule(config(cfg), await get(keys.slot));
+    const saved = await get(keys.config);
+    if (!saved?.enabled) return chrome.alarms.clear(alarm);
+    const cfg = config(saved);
+    const plan = schedule(cfg, await get(keys.slot));
     if (plan.due && !active) {
       await put(keys.slot, plan.due);
       start(cfg, false, plan.index);

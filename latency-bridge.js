@@ -13,16 +13,17 @@
   const regions = () => [...document.querySelectorAll('button[id^="region-"]')];
   const regionButton = code => regions().find(b => b.id === "region-" + code);
   const error = message => { throw new Error(message); };
+  const halt = message => { throw Object.assign(new Error(message), { fatal: true }); };
   function setInput(input, value) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
   function checkSite() {
-    if (!onDeploy() || document.querySelector('input[type="password"]')) error("请先在独角鲸云登录，再重新测试。");
+    if (!onDeploy() || document.querySelector('input[type="password"]')) halt("请先在独角鲸云登录，再重新测试。");
     const notice = [...document.querySelectorAll('[role="alert"],[data-sonner-toast]')].map(text).join(" ");
-    if (/请先登录|登录过期|请重新登录/.test(notice)) error("登录已失效，请先登录独角鲸云。");
-    if (/频繁|限流|稍后再试|请求过多|人机验证|验证码|次数已达/.test(notice)) error("站点要求验证或限制了测试频率，本轮已停止。");
+    if (/请先登录|登录过期|请重新登录/.test(notice)) halt("登录已失效，请先登录独角鲸云。");
+    if (/频繁|限流|稍后再试|请求过多|人机验证|验证码|次数已达/.test(notice)) halt("站点要求验证或限制了测试频率，本轮已停止。");
   }
 
   async function wait(read, message, timeout = 10000) {
@@ -46,20 +47,26 @@
     await wait(() => regions().length || document.body.innerText.includes("没有找到相关地区"), "地区列表加载超时。");
   }
 
-  function cards(region) {
+  function cards(region, selectedOnly = false) {
     // 选机列表与右侧套餐都使用 h4，限定在「选择母鸡」的列表内。
     const root = heading("选择母鸡")?.parentElement?.parentElement?.parentElement;
     if (!root) return [];
+    const labels = text(regionButton(region)).split(/\n+/);
+    const regionName = labels[labels.indexOf(region) - 1] || labels[0] || region;
     const items = [];
     for (const title of root.querySelectorAll("button h4")) {
       const b = title.closest("button");
-      const seller = [...b.querySelectorAll("span")].map(text).find(t => /^#[0-9a-f]{8}$/i.test(t));
+      if (selectedOnly && !selected(b)) continue;
+      const spans = [...b.querySelectorAll("span")].map(text);
+      const seller = spans.find(t => /^#[0-9a-f]{8}$/i.test(t));
       if (!seller || !text(title) || b.disabled) continue;
       const name = text(title).slice(0, 150);
       const tags = [...b.querySelectorAll("div.inline-flex")].filter(d => !d.querySelector("button,h4"))
         .map(text).join(" ").slice(0, 300);
       const id = JSON.stringify([region, seller, name]);
-      items.push({ b, host: { name, seller, tags, id, region } });
+      const priceText = spans.find(t => /^\$\s*\d+(?:\.\d+)?\s*起$/.test(t));
+      const price = priceText ? Number(priceText.match(/[\d.]+/)[0]) : null;
+      items.push({ b, host: { name, seller, tags, id, region, regionName, price } });
     }
     return items;
   }
@@ -76,22 +83,14 @@
     return cards(code);
   }
 
-  async function discover(cfg) {
-    const found = new Map();
-    for (const word of cfg.keywords) {
-      await filter(word);
-      const codes = regions().map(b => b.id.slice(7));
-      for (const code of codes) {
-        const list = await chooseRegion(code);
-        for (const { host } of list) {
-          if (core.matches(host, cfg) && core.clean(host.name + " " + host.tags).includes(word)) {
-            if (!found.has(host.id)) found.set(host.id, { ...host, word });
-            if (found.size >= cfg.limit) return [...found.values()];
-          }
-        }
-      }
-    }
-    return [...found.values()];
+  // 只在选中机器的套餐中核实周期，不从地区卡片或商家描述推算价格。
+  function pricing(host, section) {
+    const monthly = Number.isFinite(host.price) && buttons(section).some(b => {
+      if (!b.querySelector("h4")) return false;
+      const amount = text(b).match(/\$\s*(\d+(?:\.\d+)?)\s*\/\s*月/);
+      return amount && Number(amount[1]) === host.price;
+    });
+    return { price: host.price, monthly };
   }
 
   function probeButtons(box) {
@@ -121,7 +120,7 @@
         const b = testPanel()?.choices.get(name);
         if (!b) error("部署页线路已改变，未找到 " + name + "。");
         if (Boolean(selected(b)) === want) continue;
-        if (b.disabled || !core.probes.includes(name)) error("无法切换线路 " + name + "，已停止。");
+        if (b.disabled || !core.probes.includes(name)) error("无法切换线路 " + name + "。");
         b.click();
         // 先让页面提交点击后的微任务，避免后台标签页逐条等待节流定时器。
         await Promise.resolve();
@@ -135,8 +134,8 @@
       const state = testPanel();
       return state && !state.start.disabled && state;
     }, "站点的「开始测试」按钮不可用，请检查部署页。", 3000);
-    if (!correct()) error("测试前选中的地区、机器或商家已改变，已停止。");
-    if (current.custom?.value) error("部署页仍有自定义线路代码，已停止以免误测。");
+    if (!correct()) error("测试前选中的地区、机器或商家已改变。");
+    if (current.custom?.value) error("部署页仍有自定义线路代码，已取消本批以免误测。");
     const checked = [...current.choices].filter(([, b]) => selected(b)).map(([name]) => name);
     const absent = probes.filter(p => !checked.includes(p));
     const extra = checked.filter(p => !probes.includes(p));
@@ -144,7 +143,7 @@
       const reasons = [];
       if (absent.length) reasons.push("未选中 " + absent.join("、"));
       if (extra.length) reasons.push("额外选中 " + extra.join("、"));
-      error("部署页" + reasons.join("，") + "，已停止以免误测。");
+      error("部署页" + reasons.join("，") + "，已取消本批以免误测。");
     }
     return current;
   }
@@ -163,37 +162,40 @@
     return values;
   }
 
-  async function measure(host, cfg) {
+  async function measure(host, cfg, attempt) {
     if (!core.matches(host, cfg)) error("机器不再匹配关键词。");
     await filter(host.word);
     const list = (await chooseRegion(host.region)).filter(item => item.host.id === host.id && core.matches(item.host, cfg));
     if (list.length !== 1) return { skip: "机器下架或同名机器无法区分" };
     if (!selected(list[0].b)) list[0].b.click();
-    const correct = () => selected(regionButton(host.region)) && cards(host.region).some(x => x.host.id === host.id && selected(x.b))
+    const correct = () => selected(regionButton(host.region)) &&
+      cards(host.region, true).some(x => x.host.id === host.id && selected(x.b))
       && panel()?.innerText.includes(host.seller);
-    await wait(correct, "选中机器与配置不一致，已停止。");
+    await wait(correct, "选中机器与配置不一致。");
     const section = panel();
+    const cost = pricing(list[0].host, section);
     const open = button(section, "测试延迟");
     if (open && !open.disabled) open.click();
     if (!open && !button(section, "开始测试")) return { skip: "站点未提供测试入口" };
     const { box, start } = await selectProbes(cfg.probes, correct);
-    if (!start.isConnected || start.disabled) error("测试面板已刷新，请重新测试。");
+    if (!start.isConnected || start.disabled || !correct()) error("测试面板已刷新，请重新测试。");
     const old = JSON.stringify(results(box, cfg.probes));
     let changed = old === "{}";
+    attempt.started = true;
     start.click();
     const deadline = Date.now() + cfg.timeout * 1000;
     do {
       await sleep(300);
       checkSite();
-      if (!box.isConnected || !correct()) error("部署页选择已改变，本轮停止。");
-      if (/测试过于频繁|操作频繁|稍后再试|次数已达|人机验证/.test(text(box))) error("站点暂时限制了测试，本轮已停止。");
+      if (!box.isConnected || !correct()) error("部署页选择已改变，已放弃该批结果。");
+      if (/测试过于频繁|操作频繁|稍后再试|次数已达|人机验证/.test(text(box))) halt("站点暂时限制了测试，本轮已停止。");
       const ready = button(box, "开始测试");
       const values = results(box, cfg.probes);
       if (!ready || ready.disabled || JSON.stringify(values) !== old) changed = true;
-      if (changed && ready && !ready.disabled && cfg.probes.every(p => Object.hasOwn(values, p))) return { values };
+      if (changed && ready && !ready.disabled && cfg.probes.every(p => Object.hasOwn(values, p))) return { values, cost };
     } while (Date.now() < deadline);
     const partial = changed ? results(box, cfg.probes) : {};
-    return { timedOut: true, values: Object.fromEntries(cfg.probes.map(p => [p, partial[p] || null])) };
+    return { timedOut: true, cost, values: Object.fromEntries(cfg.probes.map(p => [p, partial[p] || null])) };
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
@@ -203,13 +205,24 @@
       return;
     }
     if (msg?.type !== "quiet-play:latency-worker") return;
+    const attempt = { started: false };
     (async () => {
       checkSite();
       const cfg = core.config(msg.config);
-      if (msg.action === "discover") return { hosts: await discover(cfg) };
-      if (msg.action === "measure") return measure(msg.host, cfg);
+      if (msg.action === "measure") return measure(msg.host, cfg, attempt);
+      if (!cfg.keywords.includes(msg.word)) error("无效的筛选关键词。");
+      await filter(msg.word);
+      if (msg.action === "regions") return { codes: regions().map(b => b.id.slice(7)) };
+      if (msg.action === "discover") {
+        const region = regionButton(msg.code);
+        if (!region || region.disabled) error("该地区已不可用。");
+        const list = await chooseRegion(msg.code);
+        const hosts = list.map(x => x.host).filter(host => core.matches(host, cfg) &&
+          core.clean(host.name + " " + host.tags).includes(msg.word));
+        return { hosts };
+      }
       error("未知测速操作。");
-    })().then(respond, e => respond({ error: e.message }));
+    })().then(respond, e => respond({ error: e.message, fatal: !!e.fatal, started: attempt.started }));
     return true;
   });
 

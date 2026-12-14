@@ -1,5 +1,5 @@
 body { margin:0; font-size:14px; line-height:1.55; }
-.wrap { width:min(1300px,94%); margin:auto; }
+.wrap { width:min(1460px,94%); margin:auto; }
 .bar { display:flex; align-items:center; gap:12px; }
 .push { margin-left:auto !important; }
 .topbar { border-bottom:1px solid var(--line); }
@@ -47,6 +47,15 @@ output { color:var(--accent-strong); font-size:12px; font-weight:600; }
 .signal { display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); width:40px; height:40px; border-radius:12px; flex:none; }
 .signal svg { width:22px; }
 #meta { margin:1px 0 0; }
+.metrics { display:grid; grid-template-columns:repeat(5,1fr); margin-top:16px; font-variant-numeric:tabular-nums; }
+.metrics div { display:grid; gap:2px; text-align:center; }
+.metrics div + div { border-left:1px solid var(--line); }
+.metrics span { font-size:12px; color:var(--muted); }
+.metrics b { font-size:22px; line-height:1.2; }
+#total { color:var(--accent-strong); }
+#success { color:var(--success); }
+.run-info { overflow-wrap:anywhere; }
+#active-hosts { color:var(--accent-strong); }
 #status.error,.issue { color:var(--danger); }
 progress { margin-top:14px; width:100%; height:7px; accent-color:var(--accent); }
 summary { cursor:pointer; font-weight:600; font-size:13px; }
@@ -70,6 +79,16 @@ tr:first-child b { color:var(--warm); background:var(--warm-soft); }
 td .text { display:block; max-width:clamp(140px,17vw,290px); white-space:normal; overflow-wrap:anywhere; color:var(--ink); text-align:left; }
 td small { display:block; color:var(--muted); margin-top:3px; font-size:11px; }
 .score { font-size:16px; font-weight:700; color:var(--accent-strong); }
+.price { font-weight:600; }
+.summary-row td { padding-bottom:9px; }
+.line-row td:first-child { border:0; padding:0 18px 15px; }
+.line-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(136px,1fr)); gap:6px; }
+.reading { display:flex; justify-content:space-between; align-items:center; gap:4px; background:var(--surface-subtle); padding:6px 9px; border-radius:7px; font-size:12px; color:var(--ink-secondary); }
+.reading strong { color:var(--accent-strong); }
+.reading[data-tone=fast] strong { color:var(--success); }
+.reading[data-tone=slow] strong { color:var(--warm); }
+.reading[data-tone=failed] strong { color:var(--danger); }
+.reading[data-tone=missing] strong { color:var(--muted); }
 .breakdown td { white-space:normal; background:var(--surface-subtle); text-align:left; }
 .breakdown p { color:var(--ink-secondary); margin:4px 0; }
 .foot { padding:13px 20px; margin:0; }
@@ -82,6 +101,27 @@ dialog::backdrop { background:#11234766; }
 #line-list input { margin:0; }
 #line-list label:has(:checked) { background:var(--accent-soft); border-color:var(--accent-border); color:var(--accent-strong); }
 .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--surface); border-radius:10px; padding:12px 18px; box-shadow:var(--shadow-md); }
+.board { min-width:0; container-type:inline-size; }
+@container (width < 720px) {
+  table,tbody,.line-row,.line-row td,.breakdown,.breakdown td { display:block; }
+  thead { display:none; }
+  .summary-row { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); padding:12px 14px; gap:10px 4px; border-top:1px solid var(--line); align-items:center; }
+  .summary-row td:nth-child(n) { padding:0; border:none; text-align:left; font-size:12px; }
+  .summary-row td:first-child { grid-row:1; grid-column:1; }
+  .summary-row td:nth-child(2) { grid-row:1; grid-column:1/3; padding-left:34px; }
+  .summary-row td:nth-child(3) { grid-row:1; grid-column:3; text-align:right; }
+  .summary-row td.score { grid-row:1; grid-column:4; text-align:right; font-size:16px; }
+  .summary-row td.score::after { content:" 分"; font-size:11px; }
+  .summary-row td:nth-child(4)::before { content:"平均延迟"; }
+  .summary-row td:nth-child(5)::before { content:"波动"; }
+  .summary-row td:nth-child(6)::before { content:"丢包率"; }
+  .summary-row td:nth-child(7)::before { content:"样本"; }
+  .summary-row td::before { display:block; color:var(--muted); font-size:11px; }
+  td .text { max-width:100%; }
+  .line-row td:first-child { padding-inline:14px; }
+  .line-grid { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); }
+  .reading { padding:6px; }
+}
 @media (max-width:960px) {
   .layout { grid-template-columns:1fr; }
   .results { grid-row:1; }

@@ -20,7 +20,7 @@ const latencyCore = (() => {
   }
   const defaults = {
     keywords: [], exclude: [], probes: groups.国内三网, enabled: false,
-    times: ["08:00", "12:30", "20:00"], limit: 10, concurrency: 2,
+    times: ["08:00", "12:30", "20:00"], retries: 1, concurrency: 2,
     timeout: 45, interval: 3, weight: 60
   };
   const dayMs = 86400000;
@@ -39,7 +39,7 @@ const latencyCore = (() => {
       && (!i || t > s.times[i - 1]))) throw new Error("请按早、中、晚顺序设置三个不同的测试时刻。");
     const result = { keywords, exclude, probes: selected, times: s.times, enabled: s.enabled === true };
     for (const [key, label, min, max] of [
-      ["limit", "每轮机器数", 1, 30], ["concurrency", "并发数", 1, 4],
+      ["retries", "启动重试次数", 0, 2], ["concurrency", "并发数", 1, 4],
       ["timeout", "测试超时", 10, 120], ["interval", "间隔", 1, 60], ["weight", "延迟权重", 10, 90]
     ]) {
       const n = Number(s[key]);
@@ -78,6 +78,11 @@ const latencyCore = (() => {
   }
 
   const mean = values => values.reduce((sum, n) => sum + n, 0) / values.length;
+  function priceLabel(host) {
+    if (!Number.isFinite(host.price)) return "未标价";
+    return "$" + host.price.toFixed(2) + (host.monthly ? "/月起" : " 起");
+  }
+
   function rank(records, cfg, { days = 7, probe = "", now = Date.now() } = {}) {
     const firstDay = clock(now - (days - 1) * dayMs).day;
     const hosts = new Map();
@@ -85,26 +90,36 @@ const latencyCore = (() => {
     for (const rec of records) {
       if (clock(rec.at).day < firstDay || !matches(rec.host, cfg)) continue;
       // 综合榜只比较使用同一组线路的测试，单线路榜可跨配置比较。
-      if (!lines.every(p => Object.hasOwn(rec.values, p))) continue;
+      if (!lines.every(p => Object.hasOwn(rec.values, p) || rec.requested?.includes(p))) continue;
       const id = rec.host.id;
-      if (!hosts.has(id)) hosts.set(id, { ...rec.host, records: [] });
-      hosts.get(id).records.push(rec);
+      const host = hosts.get(id) || { ...rec.host, records: [] };
+      if (!host.records.length || rec.at >= host.latest) {
+        host.latest = rec.at;
+        host.price = rec.host.price;
+        host.monthly = rec.host.monthly;
+        host.regionName = rec.host.regionName;
+      }
+      host.records.push(rec);
+      hosts.set(id, host);
     }
     const rows = [];
     for (const host of hosts.values()) {
       const stats = lines.map(line => {
-        const readings = host.records.map(r => r.values[line]);
+        // 未启动的批次不算网络丢包。已发出但超时的线路用 null 表示。
+        const readings = host.records.filter(r => Object.hasOwn(r.values, line)).map(r => r.values[line]);
         const ok = readings.filter(Boolean);
         const ms = ok.length ? mean(ok.map(x => x.ms)) : null;
         const variation = ok.length >= 2 ? Math.sqrt(mean(ok.map(x => (x.ms - ms) ** 2))) : null;
-        const loss = mean(readings.map(x => x?.loss ?? 100));
+        const loss = readings.length ? mean(readings.map(x => x?.loss ?? 100)) : null;
         return { line, ms, variation, loss, success: ok.length, total: readings.length };
       });
       const valid = stats.filter(x => x.ms !== null);
       const repeated = valid.filter(x => x.variation !== null);
       const ms = valid.length ? mean(valid.map(x => x.ms)) : null;
       const jitter = repeated.length ? mean(repeated.map(x => x.variation)) : null;
-      const loss = mean(stats.map(x => x.loss));
+      const tested = stats.filter(x => x.total);
+      if (!tested.length) continue;
+      const loss = mean(tested.map(x => x.loss));
       const weight = cfg.weight / 100;
       // 每条线路等权，单样本只给临时稳定度，未返回结果按整条丢失计。
       const stability = (100 - loss) * (jitter === null ? 0.5 : 40 / (40 + jitter));
@@ -119,6 +134,6 @@ const latencyCore = (() => {
     return rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.loss - b.loss ||
       b.records.length - a.records.length || a.name.localeCompare(b.name, "zh-CN"));
   }
-  return { url, keys, groups, probes, batchSize, batches, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank };
+  return { url, keys, groups, probes, batchSize, batches, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank, priceLabel };
 })();
 if (typeof module !== "undefined") module.exports = latencyCore;
