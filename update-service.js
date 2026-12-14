@@ -85,6 +85,21 @@ async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 12000) {
   }
 }
 
+async function fetchBranchManifest() {
+  // 优先读取公开的版本文件，不消耗 Release API 配额。仅在原始文件不可用时改用同一分支的内容接口。
+  const sources = [
+    [`${extensionUpdateCore.GITHUB_MANIFEST_RAW_URL}?t=${Date.now()}`, "application/json"],
+    [extensionUpdateCore.GITHUB_MANIFEST_API, "application/vnd.github.raw+json"]
+  ];
+  let result;
+  for (const [url, Accept] of sources) {
+    result = await fetchJsonWithTimeout(url, { Accept }, 6000)
+      .catch(error => ({ ok: false, status: 0, error: error.message }));
+    if (result.ok && extensionUpdateCore.parseBranchManifestInfo(result.json)) break;
+  }
+  return result;
+}
+
 function sendNativeUpdaterMessage(payload) {
   if (!chrome.runtime?.sendNativeMessage) {
     return Promise.reject(new Error("当前浏览器不支持 Native Messaging 热更新能力。"));
@@ -115,16 +130,23 @@ function sendNativeUpdaterMessage(payload) {
 async function pingNativeUpdater({ persist = true } = {}) {
   const now = Date.now();
   let helperState;
+  let timer;
   try {
-    const res = await sendNativeUpdaterMessage({ action: "ping" });
+    const res = await Promise.race([
+      sendNativeUpdaterMessage({ action: "ping" }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("本地助手响应超时，请重新检测。")), 8000);
+      })
+    ]);
     if (res && res.ok) {
+      const outdated = extensionUpdateCore.compareVersions(res.hostVersion, "1.1.0") < 0;
       helperState = {
-        status: "ready",
+        status: outdated ? "outdated" : "ready",
         hostVersion: String(res.hostVersion || "1.0.0"),
         platform: String(res.platform || ""),
         extDir: String(res.extDir || ""),
         installedVersion: extensionUpdateCore.normalizeVersion(res.installedVersion || ""),
-        detail: "本地热更新助手已连接就绪",
+        detail: outdated ? "当前助手不支持 master 分支，请在新版扩展目录重新运行一次安装脚本。" : "本地热更新助手已连接就绪",
         checkedAt: now
       };
     } else {
@@ -150,6 +172,8 @@ async function pingNativeUpdater({ persist = true } = {}) {
       detail: mapped.detail,
       checkedAt: now
     };
+  } finally {
+    clearTimeout(timer);
   }
 
   if (persist) {
@@ -178,19 +202,15 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
     }
 
     try {
-      const cacheBust = Date.now();
       const [releaseRes, manifestRes, helperState] = await Promise.all([
         fetchJsonWithTimeout(
           extensionUpdateCore.GITHUB_LATEST_RELEASE_API,
           { Accept: "application/vnd.github+json" },
           12000
         ).catch(err => ({ ok: false, status: 0, error: err?.message || "" })),
-        fetchJsonWithTimeout(
-          `${extensionUpdateCore.GITHUB_MANIFEST_RAW_URL}?t=${cacheBust}`,
-          { Accept: "application/json" },
-          12000
-        ).catch(err => ({ ok: false, status: 0, error: err?.message || "" })),
-        includeHelperPing ? pingNativeUpdater({ persist: false }) : Promise.resolve(prevData.helper)
+        fetchBranchManifest(),
+        // 先把本地检测结果发给弹窗，避免 GitHub 响应慢时助手一直显示未检测。
+        includeHelperPing ? pingNativeUpdater({ persist: true }) : Promise.resolve(prevData.helper)
       ]);
 
       const releaseCand = releaseRes?.ok ? extensionUpdateCore.parseReleaseInfo(releaseRes.json) : null;
@@ -198,10 +218,12 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
       const best = extensionUpdateCore.selectLatestCandidate(releaseCand, branchCand);
 
       if (!best) {
-        const rateLimited = releaseRes?.status === 403 || manifestRes?.status === 403;
-        const errMsg = rateLimited
-          ? "GitHub 接口暂时触发频率限制，请几分钟后再试。"
-          : (manifestRes?.error || releaseRes?.error || "未能读取 GitHub 最新版本信息，请检查网络或代理设置。");
+        const rateLimited = [403, 429].includes(manifestRes.status);
+        const errMsg = manifestRes.status === 404
+          ? "未找到 master 分支的 manifest.json，也没有可用的 Release。"
+          : rateLimited
+            ? "GitHub 暂时限制了版本查询，请稍后再试。"
+            : (manifestRes.error || releaseRes?.error || "未能读取 master 分支的版本号和 GitHub Release。");
         const failedData = extensionUpdateCore.normalizeUpdateData({
           ...prevData,
           checking: false,
@@ -445,10 +467,11 @@ async function applyExtensionUpdate({ force = false } = {}) {
         settings,
         summary: extensionUpdateCore.summarizeUpdateState(data, currentVersion)
       };
-    } finally {
-      activeUpdateApplyPromise = null;
     }
-  })();
+  })().finally(() => {
+    // 助手未就绪等提前返回的分支也要释放，允许重新检测后再次更新。
+    activeUpdateApplyPromise = null;
+  });
 
   return activeUpdateApplyPromise;
 }

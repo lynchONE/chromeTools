@@ -38,11 +38,19 @@ function runCoreTests() {
   const branch16 = core.parseBranchManifestInfo({ version: "1.16.0" });
   assert.equal(core.selectLatestCandidate(rel15, branch15).source, "release", "同版本应优先选择带日志的 Release");
   assert.match(core.selectLatestCandidate(rel15, branch15).notes, /支持 热更新/);
-  assert.equal(core.selectLatestCandidate(rel15, branch16).source, "branch", "main 分支版本更高时应优先选择 main 分支");
+  assert.equal(core.selectLatestCandidate(rel15, branch16).source, "branch", "master 分支版本更高时应优先选择 master 分支");
   assert.equal(core.selectLatestCandidate(null, branch16).version, "1.16.0");
 
-  // 4. 更新来源校验白名单（防路径穿越或非 main 分支）
-  assert.equal(core.validateUpdateRef("branch", "main"), true);
+  // 4. 更新来源校验白名单（防路径穿越或非 master 分支）
+  assert.equal(core.validateUpdateRef("branch", "master"), true);
+  assert.equal(core.validateUpdateRef("branch", "main"), false);
+  assert.match(branch16.downloadUrl, /\/refs\/heads\/master$/);
+  const migrated = core.normalizeUpdateData({
+    ...branch16, ref: "main", lastCheckedAt: 123, downloadUrl: "https://github.com/lynchONE/chromeTools/archive/refs/heads/main.zip"
+  });
+  assert.equal(migrated.latestVersion, "");
+  assert.equal(migrated.lastCheckedAt, 0);
+  assert.equal(migrated.downloadUrl, core.GITHUB_MAIN_ZIP_URL);
   assert.equal(core.validateUpdateRef("branch", "dev"), false);
   assert.equal(core.validateUpdateRef("tag", "v1.16.0"), true);
   assert.equal(core.validateUpdateRef("tag", "../evil"), false);
@@ -63,6 +71,7 @@ function runCoreTests() {
   assert.equal(avail.hasUpdate, true);
   assert.equal(avail.helperReady, true);
   assert.equal(avail.tone, "available");
+  assert.equal(core.summarizeUpdateState({ latestVersion: "1.15.1" }, "1.15.2").tone, "ahead");
 }
 
 async function runServiceTests() {
@@ -127,8 +136,8 @@ async function runServiceTests() {
     const sandbox = {
       console, Date, Math, Promise, Set, Map, Array, Object, Number, String, Boolean, JSON, Error, RegExp,
       encodeURIComponent, AbortController,
-      setTimeout: fn => { fn(); return 0; },
-      clearTimeout: () => {},
+      setTimeout: (fn, ms) => ms === 350 ? fn() : setTimeout(fn, ms),
+      clearTimeout,
       fetch: fetchImpl,
       chrome,
       extensionUpdateCore: core
@@ -142,7 +151,7 @@ async function runServiceTests() {
     return { ok: status >= 200 && status < 300, status, text: async () => text };
   }
 
-  // S1：无 Release 时回退 main 分支发现新版 + 静默检查推送通知且同版本去重 + 一键热更新调用 native host 并触发 reload
+  // S1：无 Release 时回退 master 分支发现新版 + 静默检查推送通知且同版本去重 + 一键热更新调用 native host 并触发 reload
   {
     const nativeCalls = [];
     const { sandbox, notifications, getReloadCount } = createSandbox({
@@ -154,11 +163,11 @@ async function runServiceTests() {
       nativeImpl: async msg => {
         nativeCalls.push(msg);
         if (msg.action === "ping") {
-          return { ok: true, hostVersion: "1.0.0", platform: "windows", extDir: "C:\\ext", installedVersion: "1.15.0" };
+          return { ok: true, hostVersion: "1.1.0", platform: "windows", extDir: "C:\\ext", installedVersion: "1.15.0" };
         }
         if (msg.action === "update") {
           assert.equal(msg.refType, "branch");
-          assert.equal(msg.ref, "main");
+          assert.equal(msg.ref, "master");
           return { ok: true, version: "1.16.0", previousVersion: "1.15.0", fileCount: 42 };
         }
         throw new Error("未知消息");
@@ -203,6 +212,46 @@ async function runServiceTests() {
     assert.equal(applied.needHelper, true);
     assert.equal(applied.data.helper.status, "not_installed");
     assert.equal(getReloadCount(), 0);
+  }
+
+  // Release 限流时仍直接读取 master 的 version，旧助手升级后可再次执行热更新。
+  {
+    let hostVersion = "1.0.0";
+    const { sandbox } = createSandbox({
+      fetchImpl: async url => {
+        if (url.includes("/releases/latest")) return makeResp(403, {});
+        assert.ok(url.startsWith("https://raw.githubusercontent.com/lynchONE/chromeTools/refs/heads/master/manifest.json?"));
+        return makeResp(200, { version: "1.16.0" });
+      },
+      nativeImpl: async msg => msg.action === "ping" ? { ok: true, hostVersion } : { ok: true, version: "1.16.0" }
+    });
+    const check = await sandbox.checkForExtensionUpdate();
+    assert.equal(check.data.ref, "master");
+    assert.equal(check.data.helper.status, "outdated");
+    assert.equal((await sandbox.applyExtensionUpdate()).needHelper, true);
+    hostVersion = "1.1.0";
+    assert.equal((await sandbox.applyExtensionUpdate()).reloading, true);
+  }
+
+  // 原始文件不可达时用内容接口，所有远端请求都失败时本地检测仍然有效。
+  {
+    let offline = false;
+    const { sandbox } = createSandbox({
+      fetchImpl: async (url, options) => {
+        if (offline || url !== core.GITHUB_MANIFEST_API) throw new Error("网络不可达");
+        assert.match(url, /\/contents\/manifest.json\?ref=master$/);
+        assert.equal(options.headers.Accept, "application/vnd.github.raw+json");
+        return makeResp(200, { version: "1.15.0" });
+      },
+      nativeImpl: async () => ({ ok: true, hostVersion: "1.1.0" })
+    });
+    assert.equal((await sandbox.checkForExtensionUpdate()).data.latestVersion, "1.15.0");
+    offline = true;
+    const failed = await sandbox.checkForExtensionUpdate();
+    assert.equal(failed.ok, false);
+    assert.equal(failed.data.helper.status, "ready");
+    const ping = await new Promise(resolve => sandbox.handleExtensionUpdateMessage({ type: "quiet-play:update-ping-helper" }, resolve));
+    assert.equal(ping.helper.status, "ready");
   }
 }
 
@@ -262,6 +311,7 @@ async function runWindowsHostProtocolTests() {
     const pingRes = await callHost({ action: "ping" });
     assert.equal(pingRes.ok, true, "Windows 原生更新宿主 ping 必须成功");
     assert.equal(pingRes.platform, "windows");
+    assert.equal(pingRes.hostVersion, "1.1.0");
     assert.equal(pingRes.installedVersion, "1.15.0");
     assert.equal(fs.realpathSync.native(pingRes.extDir), fs.realpathSync.native(fakeExtDir));
 
@@ -273,6 +323,9 @@ async function runWindowsHostProtocolTests() {
     const badBranch = await callHost({ action: "update", refType: "branch", ref: "evil" });
     assert.equal(badBranch.ok, false);
     assert.match(badBranch.error, /主分支/);
+    const oldBranch = await callHost({ action: "update", refType: "branch", ref: "main" });
+    assert.equal(oldBranch.ok, false);
+    assert.match(oldBranch.error, /master/);
 
     const badAction = await callHost({ action: "exec_shell" });
     assert.equal(badAction.ok, false);
@@ -288,6 +341,10 @@ $hostScript = [System.IO.File]::ReadAllText('${path.join(hostDir, "host-win.ps1"
 # 提取核心函数部分（截断最后的入口 try 块）
 $idx = $hostScript.IndexOf("function Invoke-HandleMessage")
 Invoke-Expression ($hostScript.Substring(0, $idx))
+$urls = Resolve-DownloadUrls -refType "branch" -ref "master"
+if ($urls.Count -ne 2 -or ($urls -notmatch '/lynchONE/chromeTools/.*refs/heads/master(\.zip)?$')) {
+  throw "更新地址必须限定在目标仓库的 master 分支"
+}
 
 # 1) 构造恶意 Zip Slip 压缩包，必须被 Expand-ZipSafely 拦截
 $evilZip = '${path.join(tmpDir, "evil.zip").replace(/'/g, "''")}'

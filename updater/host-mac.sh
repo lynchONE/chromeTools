@@ -2,7 +2,7 @@
 # 原页播放 Chrome 扩展 · macOS 原生热更新宿主（Chrome Native Messaging stdio 协议，纯系统自带工具零依赖）
 set -euo pipefail
 
-HOST_VERSION="1.0.0"
+HOST_VERSION="1.1.0"
 ALLOWED_REPO="lynchONE/chromeTools"
 HOST_DIR="$(cd "$(dirname "$0")" && pwd)"
 EXT_DIR_FILE="$HOST_DIR/ext-dir.txt"
@@ -114,7 +114,7 @@ REF_TYPE="$(RAW_JSON="$RAW_MSG" /usr/bin/osascript -l JavaScript -e '
 REF="$(RAW_JSON="$RAW_MSG" /usr/bin/osascript -l JavaScript -e '
   ObjC.import("Foundation");
   const obj = JSON.parse(ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey("RAW_JSON")));
-  obj.ref ? String(obj.ref) : "main";
+  obj.ref ? String(obj.ref) : "master";
 ')"
 
 URL1=""
@@ -126,11 +126,11 @@ if [[ "$REF_TYPE" == "tag" ]]; then
   URL1="https://codeload.github.com/$ALLOWED_REPO/zip/refs/tags/$REF"
   URL2="https://github.com/$ALLOWED_REPO/archive/refs/tags/$REF.zip"
 elif [[ "$REF_TYPE" == "branch" ]]; then
-  if [[ "$REF" != "main" ]]; then
-    send_error "仅允许从主分支（main）拉取更新。"
+  if [[ "$REF" != "master" ]]; then
+    send_error "仅允许从主分支（master）拉取更新。"
   fi
-  URL1="https://codeload.github.com/$ALLOWED_REPO/zip/refs/heads/main"
-  URL2="https://github.com/$ALLOWED_REPO/archive/refs/heads/main.zip"
+  URL1="https://codeload.github.com/$ALLOWED_REPO/zip/refs/heads/master"
+  URL2="https://github.com/$ALLOWED_REPO/archive/refs/heads/master.zip"
 else
   send_error "不支持的更新来源类型：$REF_TYPE"
 fi

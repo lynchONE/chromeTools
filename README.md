@@ -211,10 +211,12 @@ Chrome 会提示网页访问权限，因为播放器可能嵌在另一个域名�
    - 如需清理卸载，双击对应的 `updater\卸载更新助手-Windows.cmd` 或 `updater/卸载更新助手-macOS.command` 即可完整移除注册项与本地宿主目录；如日后移动了扩展文件夹位置，在新位置重新双击一次安装脚本即可重新绑定。
 2. **日常热更新流程（`update-core.js` / `update-service.js` / `popup-update.js`）**：
    - **自动与手动双触发**：后台基于 `chrome.alarms` 每日自动静默检查一次更新（发现新版本时在侧栏底部版本号旁亮起提示红点并推送去重桌面通知，可在更新弹窗中自由开关）；点击弹窗侧栏底部版本号或「本站设置 → 版本与热更新」可随时手动检查。
-   - **双源版本探测**：同时查询 GitHub 最新 Release 与 `main` 分支 `manifest.json`，自动取更高版本号（同版本优先 Release 以展示完整更新说明）；平时只要更新 `manifest.json` 的 `version` 并推送至 `main` 或发布 Release，用户即可检测到新版本。
+   - **发布更新**时递增根目录 `manifest.json` 的 `version` 并将代码推送到 `master` 即可，无需同步其他分支或创建 Release。只在本地提交或只改代码而不升版，其他用户都不会收到新版提醒。
+   - **检查更新**时，扩展将浏览器当前加载的版本与 `master` 上的 `manifest.json` 和最新 Release 比较，选取更高版本，同版本优先显示 Release 说明。若 Release 接口限流，仍能通过分支清单检测版本。若原始文件读取失败，会尝试 GitHub 内容接口。弹窗会区分本地领先、版本相同和可更新三种状态。
+   - **首次切换到 v1.15.2** 时，如果弹窗仍显示旧版本或提示后台未响应，请点击「重新加载扩展」，也可以打开 `chrome://extensions/`，找到「原页播放」并点击重新加载。若检测到旧版助手，在新版目录运行一次对应平台的安装脚本，再点击「重新检测」。旧版助手只支持之前的发布分支，重新检测不依赖 GitHub 网络。
    - **一键热更新与优雅降级**：已注册本地助手时点击「**立即热更新**」，本机助手自动下载新版源码 ZIP、校验 `manifest.json` 与扩展公钥一致性并安全覆盖本地扩展目录，完成后扩展自动调用 `chrome.runtime.reload()` 热重载生效（所有本地书架、地址簿、签到配置完整保留）；若未安装本地助手，按钮会自动降级为「**下载最新版 ZIP ↗**」并提供注册指引与 `chrome://extensions` 快捷入口。
 3. **安全与权限说明**：
-   - 本地更新宿主（`updater/host-win.ps1` / `updater/host-mac.sh`）硬编码限定仅从 `lynchONE/chromeTools` 的合法 Release Tag 或 `main` 分支拉取压缩包，拒绝外部任意下载地址；
+   - 本地更新宿主（`updater/host-win.ps1` / `updater/host-mac.sh`）仅从 `lynchONE/chromeTools` 的合法 Release Tag 或 `master` 分支拉取压缩包，拒绝外部指定的下载地址。
    - 解压前严格拦截 **Zip Slip 路径穿越** 与异常符号链接；覆盖前先完整备份旧文件，同步过程异常自动回滚，并严格保护 `.git` / `.idea` / `.vscode` / `node_modules` 不被误删。
    - 权限新增 `nativeMessaging` 及 GitHub 只读域名 `https://api.github.com/*`、`https://raw.githubusercontent.com/*`。
 4. **面向所有 AI 的版本自动递增规则与 Git 提交兜底**：

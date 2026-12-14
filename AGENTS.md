@@ -14,7 +14,7 @@
 
 ## 2. 热更新与扩展 ID 安全红线
 - **严禁删除或改动 `manifest.json` 中的 `"key"` 字段**，它用于固定扩展 ID（`didapcllkbckpgjeogbhnibhkfhaphdp`），改动会导致已安装的本地热更新助手失效并重置用户本地配置。
-- `updater/` 中的原生宿主脚本不得放宽下载来源白名单（仅允许固定仓库 `lynchONE/chromeTools` 的 `main` 分支或合法 Release Tag），也不得移除 Zip Slip 校验与 `.git` 保护。
+- `updater/` 中的原生宿主脚本不得放宽下载来源白名单（仅允许固定仓库 `lynchONE/chromeTools` 的 `master` 分支或合法 Release Tag），也不得移除 Zip Slip 校验与 `.git` 保护。
 
 ## 3. 语言与文档规范
 - 所有面向用户的界面提示、状态文案、错误提示及文档说明一律使用**中文**。

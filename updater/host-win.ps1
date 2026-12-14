@@ -1,7 +1,7 @@
 ﻿# 原页播放 Chrome 扩展 · Windows 原生热更新宿主（Chrome Native Messaging stdio 协议，零第三方依赖）
 $ErrorActionPreference = "Stop"
 
-$HOST_VERSION = "1.0.0"
+$HOST_VERSION = "1.1.0"
 $ALLOWED_REPO = "lynchONE/chromeTools"
 $HOST_DIR = Split-Path -Parent $MyInvocation.MyCommand.Path
 $EXT_DIR_FILE = Join-Path $HOST_DIR "ext-dir.txt"
@@ -90,12 +90,12 @@ function Resolve-DownloadUrls([string]$refType, [string]$ref) {
     )
   }
   if ($refType -eq "branch") {
-    if ($ref -ne "main") {
-      throw "仅允许从主分支（main）拉取更新。"
+    if ($ref -cne "master") {
+      throw "仅允许从主分支（master）拉取更新。"
     }
     return @(
-      "https://codeload.github.com/$ALLOWED_REPO/zip/refs/heads/main",
-      "https://github.com/$ALLOWED_REPO/archive/refs/heads/main.zip"
+      "https://codeload.github.com/$ALLOWED_REPO/zip/refs/heads/master",
+      "https://github.com/$ALLOWED_REPO/archive/refs/heads/master.zip"
     )
   }
   throw "不支持的更新来源类型：$refType"
@@ -300,7 +300,7 @@ function Invoke-HandleMessage($msg) {
     $oldKey = [string]$oldManifest.key
 
     $refType = if ($msg.refType) { [string]$msg.refType } else { "branch" }
-    $ref = if ($msg.ref) { [string]$msg.ref } else { "main" }
+    $ref = if ($msg.ref) { [string]$msg.ref } else { "master" }
     $urls = Resolve-DownloadUrls -refType $refType -ref $ref
 
     $workDir = Join-Path ([System.IO.Path]::GetTempPath()) ("quiet-play-updater-" + [Guid]::NewGuid().ToString("N"))

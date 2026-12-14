@@ -81,6 +81,32 @@ async function main() {
     await click("#save-shortcuts");
     await page.reload();
     await page.locator(".quick-bar-stack #home-huawei-bar").waitFor();
+
+    // 模拟新弹窗仍连接旧后台，检查更新和重新检测都应给出可操作的重载提示。
+    for (const action of ["check", "ping-helper"]) {
+      await page.evaluate(action => {
+        const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = async message => {
+          if (message.type === "quiet-play:update-" + action) {
+            if (action === "check") return undefined;
+            throw new Error("Could not establish connection.");
+          }
+          return send(message);
+        };
+      }, action);
+      await page.evaluate(() => chrome.storage.local.set({
+        "quiet-play:extension-update:data": {
+          lastCheckedAt: Date.now(), helper: { status: "unknown", checkedAt: Date.now() }
+        }
+      }));
+      await click("#sidebar-update-btn");
+      await click(action === "check" ? "#update-check-btn" : "#update-helper-reprobe");
+      await page.locator("#update-check-btn").filter({ hasText: "重新加载扩展" }).waitFor();
+      assert.match(await page.locator("#update-subline").innerText(), /后台未响应/);
+      assert(await page.locator("#update-helper-guide").isHidden());
+      await page.reload();
+      await page.locator(".quick-bar-stack #home-huawei-bar").waitFor();
+    }
     await page.setViewportSize({ width: 360, height: 720 });
     await page.goto(url("markdown"));
     await click("#toggle-toc");

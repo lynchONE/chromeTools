@@ -42,13 +42,29 @@ async function setupUpdatePanel() {
 
   if (!sidebarBtn || !dialog) return;
 
-  let currentVersion = extensionUpdateCore.normalizeVersion(chrome.runtime?.getManifest?.()?.version || "") || "0.0.0";
+  const manifest = chrome.runtime.getManifest();
+  let currentVersion = extensionUpdateCore.normalizeVersion(manifest.version) || "0.0.0";
+  // 解压目录已覆盖时，弹窗可能已是新代码，而浏览器仍在运行旧清单和旧后台。
+  let reloadReason = !manifest.permissions?.includes("nativeMessaging")
+    ? "当前加载的扩展缺少本地通信权限，请重新加载扩展。"
+    : chrome.runtime.id !== extensionUpdateCore.FIXED_EXTENSION_ID
+      ? "当前扩展 ID 与助手不匹配，请在扩展管理页核对加载的目录并重新加载。"
+      : "";
   let platformOs = "win";
   let stateData = extensionUpdateCore.defaultUpdateData();
   let stateSettings = extensionUpdateCore.sanitizeSettings();
   let busyChecking = false;
+  let busyProbing = false;
   let busyApplying = false;
   let shownJustUpdatedToast = false;
+
+  async function requestUpdate(type, payload = {}) {
+    const res = await chrome.runtime.sendMessage({ type: "quiet-play:update-" + type, ...payload }).catch(() => null);
+    if (typeof res?.ok === "boolean") return res;
+    reloadReason = "扩展后台未响应。请重新加载扩展，再打开弹窗检查。";
+    render();
+    return { ok: false, error: reloadReason };
+  }
 
   function formatCheckTime(ts) {
     if (!ts) return "尚未检查";
@@ -60,7 +76,7 @@ async function setupUpdatePanel() {
   function render() {
     const summary = summarizeUpdateState(stateData, currentVersion);
     const hint = installerHintForPlatform(platformOs);
-    const isBusy = busyChecking || busyApplying || stateData.checking || stateData.updating;
+    const isBusy = busyChecking || busyProbing || busyApplying || stateData.checking || stateData.updating;
 
     // 侧栏底部紧凑版本按钮
     if (sidebarVerEl) {
@@ -87,11 +103,11 @@ async function setupUpdatePanel() {
     }
 
     // 对话框主体状态
-    if (headlineEl) headlineEl.textContent = summary.headline;
+    if (headlineEl) headlineEl.textContent = reloadReason ? "需要重新加载扩展" : summary.headline;
     if (sublineEl) {
-      sublineEl.textContent = summary.subline;
+      sublineEl.textContent = reloadReason || summary.subline;
       sublineEl.className = "upd-subline" + (
-        summary.tone === "error" ? " is-error" :
+        reloadReason || summary.tone === "error" ? " is-error" :
         summary.tone === "available" ? " is-accent" :
         summary.tone === "just_updated" ? " is-ok" : ""
       );
@@ -106,7 +122,7 @@ async function setupUpdatePanel() {
       const sourceLabel = stateData.source === "release"
         ? "来源：GitHub Release"
         : stateData.source === "branch"
-          ? "来源：GitHub 主分支"
+          ? "来源：GitHub master"
           : "";
       checkedMetaEl.textContent = [formatCheckTime(stateData.lastCheckedAt), sourceLabel].filter(Boolean).join(" · ");
     }
@@ -124,12 +140,20 @@ async function setupUpdatePanel() {
     const helper = stateData.helper || {};
     if (helperBox && helperDot && helperTitle && helperDesc) {
       helperDot.className = "hw-dot";
-      if (helper.status === "ready") {
+      if (reloadReason) {
+        helperDot.classList.add("is-warn");
+        helperTitle.textContent = "暂时无法检测本地助手";
+        helperDesc.textContent = "请先重新加载扩展，无需重复安装助手。";
+      } else if (helper.status === "ready") {
         helperDot.classList.add("is-online");
         helperTitle.textContent = `热更新助手已就绪（${helper.platform === "macos" ? "macOS" : "Windows"}）`;
         helperDesc.textContent = helper.extDir
           ? `已绑定目录：${helper.extDir}`
           : "点击「立即更新」即可自动下载并热重载扩展。";
+      } else if (helper.status === "outdated") {
+        helperDot.classList.add("is-warn");
+        helperTitle.textContent = "已检测到旧版热更新助手";
+        helperDesc.textContent = helper.detail;
       } else if (helper.status === "not_installed" || helper.status === "forbidden") {
         helperDot.classList.add("is-warn");
         helperTitle.textContent = helper.status === "forbidden" ? "热更新助手需重新注册" : "尚未注册本地热更新助手";
@@ -144,16 +168,20 @@ async function setupUpdatePanel() {
       }
     }
     if (helperGuideBox && helperScriptPathEl) {
-      helperGuideBox.hidden = helper.status === "ready";
+      helperGuideBox.hidden = Boolean(reloadReason) || helper.status === "ready";
       helperScriptPathEl.textContent = hint.scriptPath;
     }
     if (helperReprobeBtn) {
+      helperReprobeBtn.hidden = Boolean(reloadReason);
       helperReprobeBtn.disabled = isBusy;
+      helperReprobeBtn.textContent = busyProbing ? "检测中…" : "重新检测";
     }
 
     // 主按钮逻辑
     if (primaryActionBtn) {
-      if (busyApplying || stateData.updating) {
+      if (reloadReason) {
+        primaryActionBtn.hidden = true;
+      } else if (busyApplying || stateData.updating) {
         primaryActionBtn.hidden = false;
         primaryActionBtn.disabled = true;
         primaryActionBtn.textContent = "正在更新并重载…";
@@ -171,18 +199,18 @@ async function setupUpdatePanel() {
     }
 
     if (checkNowBtn) {
-      checkNowBtn.disabled = isBusy;
-      checkNowBtn.textContent = (busyChecking || stateData.checking) ? "检查中…" : "检查更新";
+      checkNowBtn.disabled = !reloadReason && isBusy;
+      checkNowBtn.textContent = reloadReason ? "重新加载扩展" : (busyChecking || stateData.checking) ? "检查中…" : "检查更新";
     }
     if (openDownloadBtn) {
-      openDownloadBtn.hidden = !summary.hasUpdate || !summary.helperReady;
+      openDownloadBtn.hidden = Boolean(reloadReason) || !summary.hasUpdate || !summary.helperReady;
     }
     if (openExtPageBtn) {
-      openExtPageBtn.hidden = summary.helperReady;
+      openExtPageBtn.hidden = !reloadReason && summary.helperReady;
     }
     if (autoCheckToggle) {
       autoCheckToggle.checked = Boolean(stateSettings.autoCheck);
-      autoCheckToggle.disabled = false;
+      autoCheckToggle.disabled = Boolean(reloadReason);
     }
 
     // 刚刚热更新重载完成，首次打开弹窗轻提示一次
@@ -193,7 +221,8 @@ async function setupUpdatePanel() {
   }
 
   async function loadState() {
-    const res = await chrome.runtime.sendMessage({ type: "quiet-play:update-get-state" }).catch(() => null);
+    if (reloadReason) return;
+    const res = await requestUpdate("get-state");
     if (!res?.ok) return;
     currentVersion = res.currentVersion || currentVersion;
     platformOs = res.platformOs || platformOs;
@@ -207,7 +236,7 @@ async function setupUpdatePanel() {
     busyChecking = true;
     render();
     try {
-      const res = await chrome.runtime.sendMessage({ type: "quiet-play:update-check" }).catch(() => null);
+      const res = await requestUpdate("check");
       if (res?.data) {
         currentVersion = res.currentVersion || currentVersion;
         platformOs = res.platformOs || platformOs;
@@ -219,9 +248,11 @@ async function setupUpdatePanel() {
       render();
       if (!silentToast) {
         if (!res?.ok) {
-          showToolStatus(res?.error || "检查更新失败，请检查网络连接。", { tone: "error" });
+          showToolStatus(res?.error || "未能读取更新信息，请稍后重试。", { tone: "error" });
         } else if (res.summary?.hasUpdate) {
           showToolStatus(`发现新版本 v${res.summary.latestVersion}！`);
+        } else if (res.summary?.tone === "ahead") {
+          showToolStatus(res.summary.subline);
         } else {
           showToolStatus(`当前 v${currentVersion} 已是最新版本。`);
         }
@@ -232,25 +263,27 @@ async function setupUpdatePanel() {
     }
   }
 
-  async function reprobeHelper() {
-    if (busyChecking || busyApplying) return;
-    busyChecking = true;
+  async function reprobeHelper(silent = false) {
+    if (busyProbing || busyApplying) return;
+    busyProbing = true;
     render();
     try {
-      const res = await chrome.runtime.sendMessage({ type: "quiet-play:update-ping-helper" }).catch(() => null);
+      const res = await requestUpdate("ping-helper");
       if (res?.ok && res.data) {
         platformOs = res.platformOs || platformOs;
         stateData = extensionUpdateCore.normalizeUpdateData(res.data);
         render();
-        showToolStatus(
+        if (!silent) showToolStatus(
           res.helper?.status === "ready"
             ? "已检测到本地热更新助手，现在可一键热更新。"
             : (res.helper?.detail || "仍未检测到本地热更新助手。"),
           { tone: res.helper?.status === "ready" ? "normal" : "error" }
         );
+      } else if (!silent) {
+        showToolStatus(res.error || "检测本地助手失败，请重试。", { tone: "error" });
       }
     } finally {
-      busyChecking = false;
+      busyProbing = false;
       render();
     }
   }
@@ -265,7 +298,7 @@ async function setupUpdatePanel() {
     busyApplying = true;
     render();
     try {
-      const res = await chrome.runtime.sendMessage({ type: "quiet-play:update-apply" }).catch(() => null);
+      const res = await requestUpdate("apply");
       if (res?.data) {
         stateData = extensionUpdateCore.normalizeUpdateData(res.data);
       }
@@ -297,20 +330,14 @@ async function setupUpdatePanel() {
 
   function openDialog() {
     if (!dialog.open) dialog.showModal();
+    if (reloadReason) return;
     // 打开对话框时如果很久没检测过助手或版本，自动静默刷新一次
     const helperStale = !stateData.helper?.checkedAt || Date.now() - stateData.helper.checkedAt > 30 * 1000;
     const checkStale = !stateData.lastCheckedAt || Date.now() - stateData.lastCheckedAt > 30 * 60 * 1000;
     if (checkStale) {
       void runCheck({ silentToast: true });
     } else if (helperStale) {
-      void chrome.runtime.sendMessage({ type: "quiet-play:update-ping-helper" })
-        .then(res => {
-          if (res?.ok && res.data) {
-            stateData = extensionUpdateCore.normalizeUpdateData(res.data);
-            render();
-          }
-        })
-        .catch(() => {});
+      void reprobeHelper(true);
     }
   }
 
@@ -321,18 +348,22 @@ async function setupUpdatePanel() {
     if (event.target === dialog) dialog.close();
   });
 
-  checkNowBtn?.addEventListener("click", () => void runCheck({ silentToast: false }));
+  checkNowBtn?.addEventListener("click", () => {
+    if (reloadReason) chrome.runtime.reload();
+    else void runCheck();
+  });
   helperReprobeBtn?.addEventListener("click", () => void reprobeHelper());
   primaryActionBtn?.addEventListener("click", () => void runApply());
   openDownloadBtn?.addEventListener("click", () => openExternal({ target: "download", url: stateData.downloadUrl }));
-  openExtPageBtn?.addEventListener("click", () => openExternal({ target: "extensions" }));
+  openExtPageBtn?.addEventListener("click", () => {
+    chrome.tabs.create({ url: "chrome://extensions/" }).then(() => window.close(), () => {
+      showToolStatus("请手动打开浏览器的扩展管理页。", { tone: "error" });
+    });
+  });
 
   autoCheckToggle?.addEventListener("change", async () => {
     const enabled = autoCheckToggle.checked;
-    const res = await chrome.runtime.sendMessage({
-      type: "quiet-play:update-save-settings",
-      settings: { autoCheck: enabled }
-    }).catch(() => null);
+    const res = await requestUpdate("save-settings", { settings: { autoCheck: enabled } });
     if (res?.ok && res.settings) {
       stateSettings = extensionUpdateCore.sanitizeSettings(res.settings);
       render();

@@ -18,12 +18,13 @@
 
   const GITHUB_OWNER = "lynchONE";
   const GITHUB_REPO = "chromeTools";
-  const GITHUB_BRANCH = "main";
+  const GITHUB_BRANCH = "master";
   const GITHUB_REPO_SLUG = `${GITHUB_OWNER}/${GITHUB_REPO}`;
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO_SLUG}`;
   const GITHUB_RELEASES_PAGE_URL = `${GITHUB_REPO_URL}/releases`;
   const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO_SLUG}/releases/latest`;
-  const GITHUB_MANIFEST_RAW_URL = `https://raw.githubusercontent.com/${GITHUB_REPO_SLUG}/${GITHUB_BRANCH}/manifest.json`;
+  const GITHUB_MANIFEST_RAW_URL = `https://raw.githubusercontent.com/${GITHUB_REPO_SLUG}/refs/heads/${GITHUB_BRANCH}/manifest.json`;
+  const GITHUB_MANIFEST_API = `https://api.github.com/repos/${GITHUB_REPO_SLUG}/contents/manifest.json?ref=${GITHUB_BRANCH}`;
   const GITHUB_MAIN_ZIP_URL = `https://codeload.github.com/${GITHUB_REPO_SLUG}/zip/refs/heads/${GITHUB_BRANCH}`;
 
   const DEFAULT_SETTINGS = Object.freeze({
@@ -136,7 +137,7 @@
     };
   }
 
-  /* 同时对比 GitHub Release 与 main 分支 manifest.json，取更高版本；同版本优先 Release（含更新说明） */
+  /* 同时对比 GitHub Release 与 master 分支 manifest.json，取更高版本；同版本优先 Release（含更新说明） */
   function selectLatestCandidate(releaseCandidate, branchCandidate) {
     if (releaseCandidate && !branchCandidate) return releaseCandidate;
     if (!releaseCandidate && branchCandidate) return branchCandidate;
@@ -164,7 +165,7 @@
       updateProgress: "",
       notifiedVersion: "",
       helper: {
-        status: "unknown", // unknown | ready | not_installed | forbidden | error
+        status: "unknown", // unknown | ready | outdated | not_installed | forbidden | error
         hostVersion: "",
         platform: "",
         extDir: "",
@@ -183,6 +184,10 @@
   function normalizeUpdateData(raw) {
     const base = defaultUpdateData();
     if (!raw || typeof raw !== "object") return base;
+    // 切换发布分支后不能沿用旧分支的版本、检查时间和 ZIP 地址。
+    if (raw.refType === "branch" && raw.ref && raw.ref !== GITHUB_BRANCH) {
+      raw = { helper: raw.helper, justUpdated: raw.justUpdated };
+    }
     const h = raw.helper && typeof raw.helper === "object" ? raw.helper : {};
     const j = raw.justUpdated && typeof raw.justUpdated === "object" ? raw.justUpdated : {};
     const refType = raw.refType === "tag" ? "tag" : "branch";
@@ -208,7 +213,7 @@
       updateProgress: typeof raw.updateProgress === "string" ? raw.updateProgress : "",
       notifiedVersion: normalizeVersion(raw.notifiedVersion),
       helper: {
-        status: ["unknown", "ready", "not_installed", "forbidden", "error"].includes(h.status) ? h.status : "unknown",
+        status: ["unknown", "ready", "outdated", "not_installed", "forbidden", "error"].includes(h.status) ? h.status : "unknown",
         hostVersion: typeof h.hostVersion === "string" ? h.hostVersion : "",
         platform: typeof h.platform === "string" ? h.platform : "",
         extDir: typeof h.extDir === "string" ? h.extDir : "",
@@ -307,6 +312,10 @@
       badge = "";
       headline = `当前版本 v${curVer}`;
       subline = safe.lastError;
+    } else if (safe.latestVersion && compareVersions(curVer, safe.latestVersion) > 0) {
+      tone = "ahead";
+      headline = `本地版本 v${curVer} 领先`;
+      subline = `GitHub 最新版本为 v${safe.latestVersion}，无需更新。`;
     } else if (recentJustUpdated) {
       tone = "just_updated";
       badge = "已更新";
@@ -351,6 +360,7 @@
     GITHUB_RELEASES_PAGE_URL,
     GITHUB_LATEST_RELEASE_API,
     GITHUB_MANIFEST_RAW_URL,
+    GITHUB_MANIFEST_API,
     GITHUB_MAIN_ZIP_URL,
     DEFAULT_SETTINGS,
     sanitizeSettings,
