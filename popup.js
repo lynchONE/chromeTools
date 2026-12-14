@@ -26,6 +26,7 @@ function hideToolStatus() {
 
 function armToolStatusTimer() {
   clearTimeout(toolStatusTimer);
+  if (toolStatusEl.matches(":hover, :focus-within")) return;
   toolStatusTimer = setTimeout(hideToolStatus, toolStatusDuration);
 }
 
@@ -44,6 +45,10 @@ function showToolStatus(text, options = {}) {
   armToolStatusTimer();
 }
 
+toolStatusEl.addEventListener("focusin", () => clearTimeout(toolStatusTimer));
+toolStatusEl.addEventListener("focusout", () => queueMicrotask(() => {
+  if (!toolStatusEl.hidden) armToolStatusTimer();
+}));
 toolStatusEl.addEventListener("mouseenter", () => clearTimeout(toolStatusTimer));
 toolStatusEl.addEventListener("mouseleave", () => { if (!toolStatusEl.hidden) armToolStatusTimer(); });
 toolStatusEl.addEventListener("click", event => {
@@ -186,14 +191,28 @@ async function setupBookshelf(tab) {
     const totalStr = entry.totalChapters > 1 ? ` · 共${entry.totalChapters}章` : "";
     sub.textContent = `读至：${entry.chapterTitle || "第 1 章"}${totalStr} · ${entry.site || ""}`;
 
-    mainBtn.append(top, sub);
+    if (removable) {
+      mainBtn.append(top, sub);
+    } else {
+      const cover = document.createElement("span");
+      cover.className = "book-cover";
+      cover.setAttribute("aria-hidden", "true");
+      const copy = document.createElement("span");
+      copy.className = "recent-copy";
+      const resume = document.createElement("span");
+      resume.className = "resume-book";
+      resume.textContent = "继续阅读 →";
+      sub.textContent = [entry.chapterTitle || "第 1 章", relativeTime(entry.updatedAt)].filter(Boolean).join(" · ");
+      copy.append(top, sub);
+      mainBtn.append(cover, copy, resume);
+    }
     mainBtn.onclick = async () => {
       if (!entry.chapterUrl) {
         showToolStatus("这本书没有记录章节地址，无法直接续读。", { tone: "error" });
         return;
       }
       const res = await chrome.runtime.sendMessage({ type: "quiet-play:open-book", book: entry }).catch(() => null);
-      if (res && res.ok === false) {
+      if (!res?.ok) {
         showToolStatus("打开书籍失败，请重试。", { tone: "error" });
         return;
       }
@@ -201,13 +220,6 @@ async function setupBookshelf(tab) {
     };
     item.append(mainBtn);
 
-    if (!removable && entry.updatedAt) {
-      const time = document.createElement("span");
-      time.className = "bookshelf-time";
-      time.textContent = relativeTime(entry.updatedAt);
-      time.title = new Date(entry.updatedAt).toLocaleString();
-      item.append(time);
-    }
 
     if (removable) {
       const rmBtn = document.createElement("button");
@@ -248,11 +260,11 @@ async function setupBookshelf(tab) {
     if (!sorted.length) {
       const empty = document.createElement("div");
       empty.className = "bookshelf-empty";
-      empty.textContent = "暂无阅读记录，开启小说或漫画连读后可收藏到书架。";
+      empty.textContent = "暂无阅读记录，收藏小说或漫画后即可在这里续读。";
       recentListEl.append(empty);
       return;
     }
-    for (const entry of sorted.slice(0, 2)) recentListEl.append(buildItem(entry, false));
+    for (const entry of sorted.slice(0, 1)) recentListEl.append(buildItem(entry, false));
   }
 
   function renderShelf() {
@@ -313,7 +325,9 @@ function renderCoinStatus({ badge, tone, hint }) {
   }
   for (const el of document.querySelectorAll("[data-coin-hint]")) {
     el.title = badge ? `${badge} · ${hint}` : hint;
-    if (badge && el.closest(".tile")) {
+    const tile = el.closest(".tile");
+    if (tile) tile.title = el.title;
+    if (badge && tile) {
       const status = document.createElement("b");
       status.className = "hint-status" + (tone ? " " + tone : "");
       status.textContent = badge;
@@ -400,6 +414,7 @@ async function showSite() {
   void setupImageEngines();
   void setupCoinSettings(() => setupCoinCalendarEntry());
   void setupHuaweiGrowPanel();
+  void setupUpdatePanel();
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   activeTabId = tab?.id;
@@ -453,6 +468,7 @@ async function showSite() {
     siteLabel.title = "书架、地址簿、自动签到、Markdown 阅读器与纪念币日历仍可使用";
     siteDot?.classList.remove("is-active");
     document.querySelector(".scope-tag").hidden = true;
+    document.querySelector("#detail-site").textContent = "当前页不支持本站设置";
     status.textContent = "请先打开要设置的网站，再点扩展图标。";
     // 不可用时不要显示「已开启」，避免误以为本页已生效
     for (const input of [checkbox, adsCheckbox, forumPreviewCheckbox, document.querySelector("#subtitles-enabled")]) {
@@ -471,6 +487,10 @@ async function showSite() {
   }
 
   siteLabel.textContent = site;
+  siteLabel.title = site + " · 本站开关按域名保存";
+  const detailSite = document.querySelector("#detail-site");
+  detailSite.textContent = site;
+  detailSite.title = siteLabel.title;
   siteDot?.classList.add("is-active");
   for (const [action, message] of [
     ["novel", { type: "quiet-play:reader", mode: "novel" }],
@@ -514,7 +534,8 @@ async function showSite() {
     forumPreviewCheckbox.disabled = false;
     if (forumPreviewDesc && fpStatus?.isForumList) {
       const modeName = { off: "原版列表", list: "列表缩略图", grid: "卡片网格" }[fpStatus.mode] || "列表缩略图";
-      forumPreviewDesc.textContent = `当前页已识别 ${fpStatus.totalRows} 条帖子（${modeName}），支持页内切换`;
+      const pageLabel = fpStatus.pageType === "search" ? "搜索结果" : "帖子";
+      forumPreviewDesc.textContent = `当前页已识别 ${fpStatus.totalRows} 条${pageLabel}（${modeName}），支持页内切换`;
     }
     forumPreviewCheckbox.addEventListener("change", async () => {
       const enabled = forumPreviewCheckbox.checked;
@@ -587,4 +608,5 @@ async function showSite() {
 
 showSite().catch(() => {
   status.textContent = "读取设置失败，请重新打开扩展。";
+  showToolStatus(status.textContent, { tone: "error" });
 }).finally(endBooting);

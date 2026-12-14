@@ -67,7 +67,12 @@
 
   let toastTimer = null;
 
+  function describeError(message) {
+    return /Failed to fetch|NetworkError/i.test(message) ? "无法连接央行网站，请检查网络后重试。" : message;
+  }
+
   function showToast(message) {
+    message = describeError(message);
     if (!message) return;
     els.toast.textContent = message;
     els.toast.hidden = false;
@@ -288,7 +293,7 @@
 
   function renderAlert() {
     if (state.data.lastError) {
-      els.alertText.textContent = `最近一次同步遇到问题：${state.data.lastError}`;
+      els.alertText.textContent = `最近一次同步遇到问题：${describeError(state.data.lastError)}`;
       els.alertBanner.hidden = false;
     } else {
       els.alertBanner.hidden = true;
@@ -1032,6 +1037,7 @@
       if (event.key === "Escape" && !els.settingsPopover.hidden) {
         els.settingsPopover.hidden = true;
         els.settingsBtn.setAttribute("aria-expanded", "false");
+        els.settingsBtn.focus();
         return;
       }
       const tag = document.activeElement?.tagName;

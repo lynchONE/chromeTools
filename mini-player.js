@@ -54,15 +54,15 @@ const miniVideoPlayer = (() => {
       :root {
         color-scheme: dark;
         --bg: #0c0c0e;
-        --panel: #151519;
-        --hover: #222229;
+        --panel: #1d2534;
+        --hover: #2b3750;
         --line: rgb(255 255 255 / 0.09);
         --line-strong: rgb(255 255 255 / 0.17);
-        --text: #f4f4f5;
-        --muted: #94949e;
-        --primary: #f4f4f5;
-        --primary-fg: #101012;
-        --accent: #60a5fa;
+        --text: #eef3ff;
+        --muted: #adbed7;
+        --primary: #316be2;
+        --primary-fg: #ffffff;
+        --accent: #90b9ff;
         --accent-soft: rgb(96 165 250 / 0.16);
         --accent-border: rgb(96 165 250 / 0.36);
         font: 12.5px/1.45 "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
@@ -123,7 +123,7 @@ const miniVideoPlayer = (() => {
         width: 34px; height: 34px; font-size: 0; display: grid; place-items: center;
         margin: 0 2px; border-radius: 50%; background: var(--primary); color: var(--primary-fg);
       }
-      #play:hover { background: #ffffff; border-color: transparent; }
+      #play:hover { background: #3b76ed; border-color: transparent; }
       #play::before { content: ''; width: 0; height: 0; border-top: 5.5px solid transparent; border-bottom: 5.5px solid transparent; border-left: 9.5px solid currentColor; transform: translateX(1px); }
       #play[data-playing=true]::before { width: 3px; height: 11px; border: 0; background: currentColor; box-shadow: 5px 0 currentColor; transform: translateX(-2.5px); }
       .space { flex: 1; }
@@ -342,7 +342,7 @@ const miniVideoPlayer = (() => {
     shadow.innerHTML = `<style>
       :host { all: initial; position: fixed; top: 18px; right: 18px; z-index: 2147483647; }
       .box {
-        color: #f4f4f5; background: rgb(20 20 24 / 0.94); backdrop-filter: blur(14px);
+        color: #f4f4f5; background: rgb(25 30 41 / 0.96); backdrop-filter: blur(14px);
         border: 1px solid rgb(255 255 255 / 0.12); padding: 15px 17px; border-radius: 12px; max-width: 308px;
         font: 12.5px/1.65 "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
         box-shadow: 0 16px 40px rgb(0 0 0 / 0.45);
@@ -350,10 +350,10 @@ const miniVideoPlayer = (() => {
       .actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
       button {
         font: inherit; font-weight: 600; border: 1px solid transparent;
-        color: #101012; background: #f4f4f5; border-radius: 8px; padding: 6.5px 14px;
+        color: #ffffff; background: #316be2; border-radius: 8px; padding: 6.5px 14px;
         cursor: pointer; transition: background-color .14s, border-color .14s, color .14s;
       }
-      button:hover:enabled { background: #ffffff; }
+      button:hover:enabled { background: #3b76ed; }
       #cancel {
         background: transparent; border-color: rgb(255 255 255 / 0.14); color: #a1a1aa; font-weight: 500;
       }

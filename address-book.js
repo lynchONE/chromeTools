@@ -105,7 +105,7 @@
     if (!profiles.length) {
       const empty = document.createElement("div");
       empty.className = "profile-empty";
-      empty.textContent = "尚未保存地址档案，请在右侧填写或直接粘贴整段中英文地址并保存。";
+      empty.textContent = "暂无地址。填写表单或粘贴整段地址后即可保存。";
       profileListEl.append(empty);
       return;
     }
@@ -149,7 +149,10 @@
       sub.textContent = formatProfileSummary(p);
 
       btn.append(top, sub);
-      btn.addEventListener("click", () => selectProfile(p.id));
+      btn.addEventListener("click", () => {
+        selectProfile(p.id);
+        if (matchMedia("(max-width: 1080px)").matches) el("f-label").scrollIntoView({ block: "center" });
+      });
       profileListEl.append(btn);
     }
   }
@@ -339,7 +342,23 @@
 
   /* ===== 绑定全部事件 ===== */
   function bindEvents() {
-    el("new-profile-btn").addEventListener("click", startNewProfile);
+    el("new-profile-btn").addEventListener("click", () => {
+      startNewProfile();
+      el("f-label").select();
+      el("f-label").scrollIntoView({ block: "center" });
+    });
+    formEl.addEventListener("keydown", event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && !event.isComposing) {
+        event.preventDefault();
+        formEl.requestSubmit();
+      }
+    });
+    parseInputEl.addEventListener("keydown", event => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        el("parse-apply-btn").click();
+      }
+    });
 
     el("sample-zh-btn").addEventListener("click", () => {
       parseInputEl.value = "收货人：张三\n手机号：13800138000\n地址：北京市朝阳区建国路88号院1号楼101室\n邮编：100022\n邮箱：zhangsan@example.com";

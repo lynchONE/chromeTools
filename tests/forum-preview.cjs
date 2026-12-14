@@ -167,7 +167,46 @@ function runUnitTests() {
   assert.equal(thumbPicked.thumbUrl, "https://img.cdn.example/small/a.jpg");
   assert.equal(thumbPicked.fullUrl, "https://img.cdn.example/full/a.jpg");
 
-  console.log("forum-preview 单元测试全部通过（11 组断言）");
+  // 12. Discuz 搜索结果页 TID、URL 与 <li class="pbw"> 元数据提取
+  assert.equal(core.isDiscuzSearchUrl("https://bbs.example.org/search.php?mod=forum&searchid=abc&kw=test"), true);
+  assert.equal(core.isDiscuzSearchUrl("https://bbs.example.org/forum-95-1.html"), false);
+  assert.equal(core.extractTid("3973295", ""), "3973295");
+  assert.equal(
+    core.extractTid("", "https://bbs.example.org/forum.php?mod=viewthread&tid=3973295&highlight=%E6%B5%8B%E8%AF%95"),
+    "3973295"
+  );
+
+  const mockSearchItem = {
+    id: "3973295",
+    querySelector(sel) {
+      if (sel === "h3 a") {
+        return {
+          textContent: "极简混凝土 光影 合集",
+          getAttribute: name => (name === "href" ? "forum.php?mod=viewthread&tid=3973295&highlight=%E5%85%89%E5%BD%B1" : "")
+        };
+      }
+      if (sel === "p.xg1, .xg1") return { textContent: "42 个回复 - 1850 次查看" };
+      if (sel.includes("forumdisplay")) return { textContent: "视觉摄影交流" };
+      if (sel.includes("mod=space")) return { textContent: "林深" };
+      return null;
+    },
+    querySelectorAll() {
+      return [
+        { textContent: "2026-12-11 22:15", querySelector: () => null },
+        { textContent: "林深", querySelector: () => ({}) }
+      ];
+    }
+  };
+  const searchMeta = core.extractSearchItemMeta(mockSearchItem, "https://bbs.example.org/search.php?mod=forum");
+  assert.equal(searchMeta.tid, "3973295");
+  assert.equal(searchMeta.title, "极简混凝土 光影 合集");
+  assert.equal(searchMeta.category, "视觉摄影交流");
+  assert.equal(searchMeta.author, "林深");
+  assert.equal(searchMeta.date, "2026-12-11");
+  assert.equal(searchMeta.replies, "42");
+  assert.equal(searchMeta.views, "1850");
+
+  console.log("forum-preview 单元测试全部通过（12 组断言）");
 }
 
 runUnitTests();

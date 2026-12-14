@@ -9,3 +9,5 @@
 `node tests/site-checkin.cjs` 使用相同的 Playwright 和 Chromium 配置，验证 WorkBuddy 和 NodeSeek 的弹窗入口、独立设置、已签到识别、登录和验证提示、当日定时补跑以及临时标签页清理。两个站点使用本地响应替身。
 
 `node tests/github-repos.cjs` 使用相同的 Playwright 和 Chromium 配置，验证 GitHub 仓库列表勾选、确认与取消、网页登录状态、身份验证暂停与继续、部分失败和删除后刷新。所有仓库与 GitHub 页面均由本地响应替身提供。
+
+`node tests/popup-ui.cjs` 使用相同的 Playwright 和 Chromium 配置，在独立的临时配置中检查首页排序持久化、键盘切换、三个签到项目的进度、任务详情刷新后的展开状态，以及窄屏布局。测试使用本地示例并阻断外部站点请求。

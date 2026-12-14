@@ -10,6 +10,19 @@ function setupSiteCheckinPanel(onStatusChange) {
   const pending = new Map();
   let project;
 
+  function progress(id) {
+    const state = states.get(id);
+    const result = state?.result;
+    const action = pending.get(id)?.action;
+    const today = result?.day === siteCheckin.clock().day;
+    const done = siteCheckin.isDoneToday(result);
+    const labels = { login: "需登录", verify: "需验证", error: "需重试" };
+    const problem = state?.error ? "读取失败" : today && labels[result.status];
+    const label = action === "run" ? "签到中" : action === "refresh" ? "查询中"
+      : !state ? "读取中" : problem || (done ? "已签到" : "待签到");
+    return { label, done, total: 1, count: Number(done), attention: Boolean(problem) };
+  }
+
   function render() {
     panel.hidden = !project;
     if (!project) return;
@@ -17,20 +30,33 @@ function setupSiteCheckinPanel(onStatusChange) {
     const busy = pending.get(project.id);
     const running = busy?.action === "run";
     const settings = busy?.settings || state?.settings;
-    title.textContent = project.description;
+    panel.setAttribute("aria-labelledby", "project-" + project.id);
+    title.textContent = project.name;
+    const info = progress(project.id);
+    document.querySelector("#site-today-count").textContent = info.count + "/1";
+    document.querySelector("#site-task-name").textContent = project.description;
+    const badge = document.querySelector("#site-task-state");
+    badge.textContent = info.label;
+    badge.className = "hw-state-pill " + (info.attention ? "is-warn" : info.done ? "is-ok" : "is-info");
+    document.querySelector("#site-task-detail").textContent = project.id === "nodeseek"
+      ? "在论坛签到页领取固定奖励，不选择随机奖励。"
+      : "在 Buddy 加油站签到，领取当天的活动积分。";
     const result = state?.result;
-    let lastRun = "请先在 Chrome 中登录原站。";
+    const history = document.querySelector("#site-last-result");
+    history.textContent = "暂无签到记录";
+    let lastRun = state ? "请先在 Chrome 中登录原站。" : "正在读取签到状态…";
     if (result) {
       const today = result.day === siteCheckin.clock().day;
       const when = new Date(result.at).toLocaleString("zh-CN", {
         timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"
       });
-      lastRun = today ? result.message : `今日待签到 · 上次执行 ${when}`;
+      lastRun = today ? result.message : "今日待签到";
+      history.textContent = "最近记录（北京时间） " + when + (today ? "" : " · " + result.message);
     }
     status.textContent = running ? "签到中…" :
       busy?.action === "refresh" ? "正在读取原站签到状态…" : state?.error || lastRun;
     run.disabled = !state || Boolean(running || busy);
-    run.textContent = running ? "签到中…" : "立即签到";
+    run.textContent = running ? "签到中…" : info.done ? "重新检查" : "立即签到";
     enabled.checked = settings?.enabled ?? false;
     enabled.disabled = !settings || Boolean(busy);
     time.value = settings?.time || "09:40";
@@ -43,6 +69,7 @@ function setupSiteCheckinPanel(onStatusChange) {
     if (action !== "get") {
       pending.set(id, { action, settings });
       render();
+      onStatusChange();
     }
     const response = await chrome.runtime.sendMessage({
       type: `quiet-play:site-checkin-${action}`, projectId: id, settings
@@ -95,6 +122,6 @@ function setupSiteCheckinPanel(onStatusChange) {
       refresh();
     },
     refresh,
-    getState: id => states.get(id)
+    progress
   };
 }

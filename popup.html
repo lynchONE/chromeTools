@@ -15,26 +15,27 @@
   <script src="huawei-grow-core.js" defer></script>
   <script src="site-checkin-core.js" defer></script>
   <script src="forum-preview-core.js" defer></script>
+  <script src="update-core.js" defer></script>
   <script src="popup-subtitles.js" defer></script>
   <script src="popup-prefs.js" defer></script>
   <script src="popup-address.js" defer></script>
   <script src="popup-huawei.js" defer></script>
   <script src="popup-site-checkin.js" defer></script>
+  <script src="popup-update.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
 <body>
   <div class="shell">
     <!-- 左侧导航 -->
-    <nav class="sidebar" role="tablist" aria-orientation="vertical" aria-label="功能分类">
+    <nav class="sidebar" aria-label="工具箱">
       <div class="brand">
-        <img class="mark" src="icons/icon.svg" width="28" height="28" alt="">
+        <img class="mark" src="icons/icon.svg" width="31" height="31" alt="">
         <div class="brand-text">
           <h1>原页播放</h1>
-          <span class="brand-sub">网页增强工具箱</span>
         </div>
       </div>
 
-      <div class="nav-list">
+      <div class="nav-list" role="tablist" aria-orientation="vertical" aria-label="功能分类">
         <button class="nav-item" role="tab" type="button" data-tab="home" aria-selected="true" aria-controls="pane-home">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/></svg>
           <span class="nav-label">概览</span>
@@ -69,51 +70,66 @@
         </button>
         <button class="nav-item" role="tab" type="button" data-tab="purify" aria-selected="false" aria-controls="pane-purify">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.8c0 4.4 3.2 8.2 7.5 9.2 4.3-1 7.5-4.8 7.5-9.2V6L12 3Z"/><path d="m9.2 12.2 2 2 3.8-4"/></svg>
-          <span class="nav-label">本站净化</span>
+          <span class="nav-label">本站设置</span>
         </button>
       </div>
 
       <div class="sidebar-foot">
-        <span class="foot-label">外观</span>
+        <button id="sidebar-update-btn" type="button" class="sidebar-update" title="检查扩展版本更新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.15.0</span>
+          <span id="sidebar-update-dot" class="nav-dot" hidden></span>
+        </button>
         <button type="button" class="appearance-toggle sidebar-appearance" data-appearance-toggle></button>
       </div>
     </nav>
 
     <!-- 右侧内容 -->
     <main class="content">
-      <header class="site-bar">
-        <div class="site-identity">
-          <span id="site-dot" class="site-dot" aria-hidden="true"></span>
-          <p id="site" title="当前生效网站">正在读取当前网站…</p>
-        </div>
-        <span class="scope-tag">按站保存</span>
+      <header id="detail-bar" hidden>
+        <button type="button" class="back-home" data-goto="home" aria-label="返回概览" title="返回概览（1）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        </button>
+        <strong id="detail-title"></strong>
+        <span id="detail-site"></span>
+        <span id="checkin-project-count" class="count-tag" hidden></span>
       </header>
 
       <div class="panes">
         <!-- 概览 -->
         <section id="pane-home" class="pane" role="tabpanel" data-pane="home">
-          <div class="pane-head">
-            <h2>本站开关</h2>
-            <button type="button" class="link-btn" data-goto="purify">详细规则 →</button>
-          </div>
-          <div class="quick-toggles">
-            <label class="quick-toggle" title="点击播放器播放时阻止弹出新标签页">
-              <span class="quick-toggle-name">拦截新页</span>
-              <input type="checkbox" role="switch" data-proxy-for="enabled" disabled>
-            </label>
-            <label class="quick-toggle" title="拦截常见广告请求并隐藏页面广告">
-              <span class="quick-toggle-name">屏蔽广告</span>
-              <input type="checkbox" role="switch" data-proxy-for="ads-enabled" disabled>
-            </label>
-            <label class="quick-toggle" title="为视频自动匹配并挂载中文字幕">
-              <span class="quick-toggle-name">自动字幕</span>
-              <input type="checkbox" role="switch" data-proxy-for="subtitles-enabled" disabled>
-            </label>
-          </div>
+          <header class="site-bar">
+            <div class="site-row">
+              <div class="site-identity">
+                <span id="site-dot" class="site-dot" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+                </span>
+                <p id="site">正在读取当前网站…</p>
+              </div>
+              <button type="button" class="link-btn scope-tag" data-goto="purify" title="仅对当前网站生效">本站设置 <span aria-hidden="true">›</span></button>
+            </div>
+            <div class="quick-toggles">
+              <label class="quick-toggle" title="点击播放器播放时阻止弹出新标签页">
+                <span class="quick-toggle-name">拦截新页</span>
+                <input type="checkbox" role="switch" data-proxy-for="enabled" disabled>
+              </label>
+              <label class="quick-toggle" title="拦截常见广告请求并隐藏页面广告">
+                <span class="quick-toggle-name">屏蔽广告</span>
+                <input type="checkbox" role="switch" data-proxy-for="ads-enabled" disabled>
+              </label>
+              <label class="quick-toggle" title="为视频自动匹配并挂载中文字幕">
+                <span class="quick-toggle-name">自动字幕</span>
+                <input type="checkbox" role="switch" data-proxy-for="subtitles-enabled" disabled>
+              </label>
+            </div>
+          </header>
 
           <div class="pane-head">
             <h2>快捷工具</h2>
-            <span class="pane-sub">点击即用</span>
+            <button id="edit-shortcuts" class="link-btn" type="button" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
+              编辑
+            </button>
           </div>
           <div class="tiles">
             <button class="tile" type="button" data-action="mini-player" disabled>
@@ -143,29 +159,33 @@
           </div>
 
           <div class="quick-bar-stack">
-            <div id="home-address-bar" class="address-quick-bar" role="button" tabindex="0">
-              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg></span>
-              <span class="launch-copy">
-                <b>智能地址填表 <span id="home-address-badge" class="coin-status-badge" hidden></span></b>
-                <small id="home-address-hint">中英文地址识别补齐 · 点击管理或补齐</small>
-              </span>
+            <div class="address-quick-bar" data-tool="address">
+              <button type="button" class="quick-main" id="home-address-bar">
+                <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg></span>
+                <span class="launch-copy">
+                  <b>地址填表</b>
+                  <small id="home-address-hint">管理地址簿</small>
+                </span>
+              </button>
               <button id="home-address-action" type="button" class="addr-quick-cta">管理地址 →</button>
             </div>
-            <div id="home-huawei-bar" class="address-quick-bar" role="button" tabindex="0">
-              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.2"/><path d="m9 13.2 2 2 4.2-4.4"/></svg></span>
-              <span class="launch-copy">
-                <b>自动签到 <span id="home-huawei-badge" class="coin-status-badge" hidden></span></b>
-                <small id="home-huawei-hint">华为云成长中心 · 每日定时自动领分</small>
-              </span>
-              <button id="home-huawei-action" type="button" class="addr-quick-cta">一键签到</button>
+            <div class="address-quick-bar" data-tool="huawei">
+              <button type="button" class="quick-main" id="home-huawei-bar">
+                <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.2"/><path d="m9 13.2 2 2 4.2-4.4"/></svg></span>
+                <span class="launch-copy">
+                  <b>自动签到</b>
+                  <small id="home-huawei-hint">华为云成长中心</small>
+                </span>
+              </button>
+              <button id="home-huawei-action" type="button" class="addr-quick-cta">查看任务</button>
             </div>
           </div>
 
           <div class="pane-head">
             <h2>最近在读</h2>
-            <button type="button" class="link-btn" data-goto="reader">全部书架 →</button>
+            <button type="button" class="link-btn" data-goto="reader">全部书架 ›</button>
           </div>
-          <div id="recent-list" class="card recent-list">
+          <div id="recent-list" class="card recent-list" role="list">
             <div class="bookshelf-empty">暂无阅读记录。</div>
           </div>
         </section>
@@ -244,7 +264,7 @@
               <label class="mini-switch"><span>显示目录</span><input type="checkbox" role="switch" data-pref="toc"></label>
             </div>
             <div class="form-foot">
-              <span id="reader-prefs-status" class="form-hint">修改后在下次开启连读时生效</span>
+              <span id="reader-prefs-status" role="status" class="form-hint">修改后在下次开启连读时生效</span>
               <button type="button" id="reader-prefs-reset" class="text-button">恢复默认</button>
             </div>
           </div>
@@ -291,7 +311,7 @@
               <input id="subtitle-file" type="file" accept=".srt,.vtt,.ass,.ssa" hidden>
             </div>
           </div>
-          <p class="pane-tip">播放器弹新窗口可在「本站净化」或概览页直接开启拦截。</p>
+          <p class="pane-tip">播放器弹新窗口可在「本站设置」或概览页直接开启拦截。</p>
         </section>
 
         <!-- 搜图与文档 -->
@@ -360,14 +380,14 @@
               <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg></span>
               <span class="launch-copy">
                 <b>一键补齐本页</b>
-                <small id="addr-fill-hint">正在检测当前页地址表单…</small>
+                <small id="addr-fill-hint">正在检测地址表单…</small>
               </span>
             </button>
             <button class="launch-btn" type="button" data-action="address-book">
               <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M12 7v5M9.5 9.5h5"/></svg></span>
               <span class="launch-copy">
                 <b>管理地址簿</b>
-                <small>双语编辑 · 粘贴智能拆分</small>
+                <small>双语编辑 · 智能拆分</small>
               </span>
               <span class="arrow" aria-hidden="true">↗</span>
             </button>
@@ -388,7 +408,7 @@
           </div>
 
           <div id="addr-quick-paste" class="card quick-paste-card" hidden>
-            <textarea id="addr-quick-paste-input" rows="2" placeholder="粘贴一段中文或英文地址，自动拆解保存（例：张三 13800138000 北京市朝阳区建国路88号 100022）"></textarea>
+            <textarea id="addr-quick-paste-input" aria-label="粘贴地址并智能解析" rows="2" placeholder="粘贴一段中文或英文地址，自动拆解保存（例：张三 13800138000 北京市朝阳区建国路88号 100022）"></textarea>
             <div class="quick-paste-foot">
               <span class="form-hint">仅存本机浏览器 · Ctrl + Enter 保存</span>
               <button id="addr-quick-paste-btn" type="button" class="addr-quick-cta is-primary">智能解析并保存</button>
@@ -411,12 +431,9 @@
 
         <!-- 自动签到 -->
         <section id="pane-checkin" class="pane" role="tabpanel" data-pane="checkin" hidden>
-          <div class="pane-head">
-            <h2>签到项目 <span id="checkin-project-count" class="count-tag"></span></h2>
-          </div>
           <div id="checkin-project-tabs" class="checkin-project-tabs" role="tablist" aria-label="签到项目列表"></div>
 
-          <div id="checkin-huawei-panel" class="checkin-panel">
+          <div id="checkin-huawei-panel" role="tabpanel" aria-labelledby="project-huawei-grow" class="checkin-panel">
             <div class="card hw-hero-card">
               <div class="hw-hero-main">
                 <div class="hw-hero-top">
@@ -424,7 +441,7 @@
                   <b id="hw-account-title" class="hw-account-title">华为云成长中心</b>
                   <span id="hw-points-pill" class="hw-points-pill" hidden>0 积分</span>
                 </div>
-                <p id="hw-hero-sub" class="hw-hero-sub">正在读取今日任务状态…</p>
+                <p id="hw-hero-sub" role="status" class="hw-hero-sub">正在读取今日任务状态…</p>
               </div>
               <div class="hw-hero-actions">
                 <button id="hw-run-now" type="button" class="addr-quick-cta is-primary">一键签到</button>
@@ -438,7 +455,8 @@
             </div>
 
             <div class="pane-head">
-              <h2>每日任务 <span id="hw-today-count" class="count-tag">0/4</span></h2>
+              <h2>每日任务 <span id="hw-today-count" class="count-tag">0/5</span></h2>
+              <span class="pane-sub">勾选后可批量执行</span>
               <button type="button" id="hw-sync-now" class="link-btn">刷新状态</button>
             </div>
             <div id="hw-task-list" class="card hw-task-list" role="list"></div>
@@ -462,13 +480,13 @@
               <div class="form-row form-switches">
                 <label class="mini-switch"><span>完成通知</span><input type="checkbox" role="switch" data-hw="notifyOnComplete" disabled></label>
                 <label class="mini-switch"><span>需处理提醒</span><input type="checkbox" role="switch" data-hw="notifyOnActionNeeded" disabled></label>
-                <label class="mini-switch" title="登录过期时点击通知扫码登录，回到成长中心自动跑完今日 4 项任务"><span>登录后自动续跑</span><input type="checkbox" role="switch" data-hw="autoResumeAfterLogin" disabled></label>
+                <label class="mini-switch" title="登录过期时点击通知扫码登录，回到成长中心自动跑完今日 5 项任务"><span>登录后自动续跑</span><input type="checkbox" role="switch" data-hw="autoResumeAfterLogin" disabled></label>
               </div>
             </div>
-            <p id="hw-status" class="pane-tip">错过设定时间下午开机或唤醒会自动补跑；登录过期时点通知扫码（约 3 秒），回到成长中心后将自动接管跑完今日 4 项任务。</p>
+            <p id="hw-status" class="pane-tip">错过设定时间下午开机或唤醒会自动补跑；登录过期时点通知扫码（约 3 秒），回到成长中心后将自动接管跑完今日 5 项任务。</p>
           </div>
 
-          <div id="checkin-site-panel" class="checkin-panel" hidden>
+          <div id="checkin-site-panel" role="tabpanel" class="checkin-panel" hidden>
             <div class="card hw-hero-card">
               <div class="hw-hero-main">
                 <b id="checkin-site-title" class="hw-account-title"></b>
@@ -479,6 +497,18 @@
                 <button id="checkin-site-open" class="link-btn" type="button">打开原站 ↗</button>
               </div>
             </div>
+            <div class="pane-head">
+              <h2>每日任务 <span id="site-today-count" class="count-tag"></span></h2>
+            </div>
+            <div class="card site-task">
+              <div class="hw-task-top">
+                <b id="site-task-name"></b>
+                <span id="site-task-state" class="hw-state-pill"></span>
+              </div>
+              <div id="site-task-detail"></div>
+              <div id="site-last-result"></div>
+            </div>
+            <div class="pane-head"><h2>定时自动签到</h2></div>
             <div class="card form-card">
               <label class="setting">
                 <span class="setting-copy">
@@ -495,7 +525,7 @@
           </div>
         </section>
 
-        <!-- 本站净化 -->
+        <!-- 本站设置 -->
         <section id="pane-purify" class="pane" role="tabpanel" data-pane="purify" hidden>
           <div class="pane-head">
             <h2>净化与拦截</h2>
@@ -516,15 +546,24 @@
               </span>
               <input id="ads-enabled" type="checkbox" role="switch" checked disabled>
             </label>
-            <label class="setting" title="在 Discuz 论坛列表页自动展示帖子预览图，支持列表缩略图与卡片网格切换">
+            <label class="setting" title="在 Discuz 论坛列表与搜索结果页自动展示帖子预览图，支持列表缩略图与卡片网格切换">
               <span class="setting-copy">
                 <span class="setting-name">论坛列表预览图</span>
-                <span id="forum-preview-desc" class="setting-desc">在 Discuz 论坛列表页自动展示缩略图与卡片网格</span>
+                <span id="forum-preview-desc" class="setting-desc">在 Discuz 论坛列表与搜索页自动展示缩略图与卡片网格</span>
               </span>
               <input id="forum-preview-enabled" type="checkbox" role="switch" checked disabled>
             </label>
           </div>
           <p id="status" class="notice" role="status"></p>
+
+          <div class="pane-head"><h2>版本与热更新</h2></div>
+          <div class="card upd-setting-card">
+            <div class="upd-setting-info">
+              <strong id="purify-update-ver">v1.15.0</strong>
+              <span id="purify-update-hint">可点击检查 GitHub 最新版本</span>
+            </div>
+            <button id="purify-open-update" type="button" class="hw-mini-btn">检查更新</button>
+          </div>
 
           <div class="pane-head"><h2>使用说明</h2></div>
           <div class="card tip-card">
@@ -537,8 +576,58 @@
       <div id="tool-status" class="toast" role="status" aria-live="polite" hidden>
         <span class="toast-text"></span>
         <button type="button" class="toast-action" hidden></button>
+        <button type="button" class="toast-close" aria-label="关闭提示">×</button>
       </div>
     </main>
   </div>
+  <dialog id="shortcut-editor" aria-labelledby="shortcuts-heading" aria-describedby="shortcuts-help">
+    <h2 id="shortcuts-heading">编辑快捷工具</h2>
+    <p id="shortcuts-help">按常用顺序选择 6 项，另外两项会保留在下方。</p>
+    <div id="shortcut-options"></div>
+    <div class="edit-footer">
+      <button type="button" class="link-btn" id="reset-shortcuts">恢复默认</button>
+      <span id="shortcut-count" role="status"></span>
+      <button type="button" class="addr-quick-cta" id="cancel-shortcuts">取消</button>
+      <button type="button" class="addr-quick-cta is-primary" id="save-shortcuts">完成</button>
+    </div>
+  </dialog>
+
+  <dialog id="update-dialog" aria-labelledby="update-headline">
+    <div class="upd-head">
+      <div class="upd-head-copy">
+        <h2 id="update-headline">当前版本</h2>
+        <span id="update-ver-pill" class="upd-ver-pill"></span>
+      </div>
+      <button type="button" id="update-close-btn" class="upd-close" aria-label="关闭窗口">×</button>
+    </div>
+    <p id="update-subline" class="upd-subline" role="status"></p>
+    <div id="update-notes-box" class="upd-notes-box" hidden>
+      <div class="upd-notes-title">更新说明</div>
+      <pre id="update-notes" class="upd-notes"></pre>
+    </div>
+    <div id="update-helper-box" class="upd-helper-box">
+      <div class="upd-helper-top">
+        <span id="update-helper-dot" class="hw-dot" aria-hidden="true"></span>
+        <strong id="update-helper-title">正在检测本地热更新助手…</strong>
+        <button type="button" id="update-helper-reprobe" class="link-btn">重新检测</button>
+      </div>
+      <p id="update-helper-desc" class="upd-helper-desc"></p>
+      <div id="update-helper-guide" class="upd-helper-guide" hidden>
+        <span>首次双击运行扩展目录内的：</span>
+        <code id="update-script-path">updater\安装更新助手-Windows.cmd</code>
+      </div>
+    </div>
+    <div class="upd-meta-row">
+      <span id="update-checked-meta" class="upd-checked-meta"></span>
+      <label class="mini-switch"><span>每日自动检查</span><input id="update-auto-check" type="checkbox" role="switch"></label>
+    </div>
+    <div class="upd-actions">
+      <button type="button" id="update-open-ext-btn" class="link-btn">扩展管理页 ↗</button>
+      <button type="button" id="update-download-btn" class="link-btn" hidden>手动下载 ↗</button>
+      <span class="upd-spacer"></span>
+      <button type="button" id="update-check-btn" class="addr-quick-cta">检查更新</button>
+      <button type="button" id="update-primary-btn" class="addr-quick-cta is-primary" hidden>立即热更新</button>
+    </div>
+  </dialog>
 </body>
 </html>

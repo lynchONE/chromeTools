@@ -6,8 +6,8 @@
   padding: 8px 12px;
   margin-block: 8px;
   border: 1px solid var(--borderColor-default, #d0d7de);
-  border-radius: 6px;
-  background: var(--bgColor-muted, #f6f8fa);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bgColor-muted, #f6f8fa) 92%, #2969ed);
   color: var(--fgColor-default, #1f2328);
   font-size: 14px;
 }
@@ -23,7 +23,7 @@
   padding: 4px 12px;
   margin-inline-start: auto;
   border: 1px solid var(--borderColor-default, #d0d7de);
-  border-radius: 6px;
+  border-radius: 9px;
   background: var(--bgColor-default, #fff);
   color: var(--fgColor-danger, #cf222e);
   cursor: pointer;
@@ -42,3 +42,6 @@
   flex-shrink: 0;
   cursor: pointer;
 }
+
+.quiet-play-github-repo-check, .quiet-play-github-repos-bar input { accent-color: #2969ed; }
+.quiet-play-github-repos-bar button:hover:enabled { background: var(--bgColor-danger-muted, #fee2e2); }

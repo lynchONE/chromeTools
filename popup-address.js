@@ -18,7 +18,6 @@ async function setupAddressPanel(tab, currentSite) {
   const navDot = document.querySelector("#nav-address-dot");
   const homeBar = document.querySelector("#home-address-bar");
   const homeHint = document.querySelector("#home-address-hint");
-  const homeBadge = document.querySelector("#home-address-badge");
   const homeActionBtn = document.querySelector("#home-address-action");
 
   const fillNowBtn = document.querySelector("#addr-fill-now");
@@ -114,19 +113,18 @@ async function setupAddressPanel(tab, currentSite) {
       navDot.title = hasForm ? `当前页检测到 ${tabSummary.totalFields} 项${langText}地址字段` : "";
     }
 
-    if (homeBadge) {
-      homeBadge.hidden = !hasForm;
-      homeBadge.textContent = hasForm ? `检测到 ${tabSummary.totalFields} 项` : "";
-    }
 
     if (homeHint) {
       if (hasForm) {
         const names = tabSummary.fieldTypes.slice(0, 4).map(shortLabel).join("、");
-        homeHint.textContent = `${langText}表单（${names}${tabSummary.fieldTypes.length > 4 ? " 等" : ""}）`;
+        homeHint.title = `${langText}表单（${names}${tabSummary.fieldTypes.length > 4 ? " 等" : ""}）`;
+        homeHint.textContent = "检测到 " + tabSummary.totalFields + " 项";
       } else if (profiles.length) {
-        homeHint.textContent = `已保存 ${profiles.length} 套中英文地址 · 自动识别网页填表`;
+        homeHint.title = "";
+        homeHint.textContent = `已存 ${profiles.length} 套地址`;
       } else {
-        homeHint.textContent = "自动识别网页中英文地址字段 · 点击添加首套地址";
+        homeHint.title = "";
+        homeHint.textContent = "暂无地址";
       }
     }
 
@@ -135,10 +133,10 @@ async function setupAddressPanel(tab, currentSite) {
         homeActionBtn.textContent = "一键补齐";
         homeActionBtn.classList.add("is-primary");
       } else if (!profiles.length) {
-        homeActionBtn.textContent = "添加地址 ↗";
+        homeActionBtn.textContent = "添加地址";
         homeActionBtn.classList.remove("is-primary");
       } else {
-        homeActionBtn.textContent = "管理地址 →";
+        homeActionBtn.textContent = "管理地址";
         homeActionBtn.classList.remove("is-primary");
       }
     }
@@ -151,7 +149,7 @@ async function setupAddressPanel(tab, currentSite) {
       if (!currentSite) {
         fillNowHint.textContent = "请在普通网页中使用自动补齐";
       } else if (!profiles.length) {
-        fillNowHint.textContent = "请先在下方或地址簿保存至少一套地址";
+        fillNowHint.textContent = "请先添加地址";
       } else if (hasForm) {
         fillNowHint.textContent = `识别到 ${tabSummary.totalFields} 项${langText}字段 · 点击立即补齐`;
       } else {
@@ -334,15 +332,7 @@ async function setupAddressPanel(tab, currentSite) {
         switchTab("address");
       }
     });
-    homeBar.addEventListener("click", () => {
-      switchTab("address");
-    });
-    homeBar.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        switchTab("address");
-      }
-    });
+    homeBar.addEventListener("click", () => switchTab("address"));
   }
 
   fillNowBtn?.addEventListener("click", () => { void triggerFill({ fromHome: false }); });

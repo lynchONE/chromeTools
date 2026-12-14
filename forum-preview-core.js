@@ -141,25 +141,124 @@ const forumPreviewCore = (() => {
     };
   }
 
-  /* 从 tbody id 或链接中提取 Discuz 帖子 tid */
-  function extractTid(tbodyId, href) {
-    const idMatch = String(tbodyId || "").match(/(?:normalthread|stickthread)_(\d+)/i);
+  /* 从行元素 id 或链接中提取 Discuz 帖子 tid（兼容版块列表与搜索结果页） */
+  function extractTid(rowId, href) {
+    const idStr = String(rowId || "").trim();
+    const idMatch = idStr.match(/(?:normalthread|stickthread)_(\d+)/i);
     if (idMatch) return idMatch[1];
     const urlStr = String(href || "");
-    const rewriteMatch = urlStr.match(/thread-(\d+)-\d+-\d+/i);
+    const rewriteMatch = urlStr.match(/thread-(\d+)(?:-\d+)+/i) || urlStr.match(/thread-(\d+)\.html/i);
     if (rewriteMatch) return rewriteMatch[1];
     const queryMatch = urlStr.match(/[?&]tid=(\d+)/i);
     if (queryMatch) return queryMatch[1];
+    if (/^\d{2,}$/.test(idStr)) return idStr;
     return "";
   }
 
-  /* 检测是否为 Discuz! 帖子列表页 */
+  function isDiscuzSearchUrl(urlStr) {
+    return /\/search\.php(?:$|\?)/i.test(String(urlStr || ""));
+  }
+
+  function querySearchResultItems(doc) {
+    if (!doc || typeof doc.querySelectorAll !== "function") return [];
+    const hasThreadLink = el =>
+      Boolean(el.querySelector('a[href*="mod=viewthread"], a[href*="thread-"], a[href*="tid="]'));
+    const pbwItems = [...doc.querySelectorAll("#threadlist .pbw, .slst .pbw, .tl .pbw, li.pbw")].filter(hasThreadLink);
+    if (pbwItems.length > 0) return pbwItems;
+
+    const isSearchContext = Boolean(
+      doc.body?.classList?.contains("pg_search") ||
+      isDiscuzSearchUrl(doc.location?.href || "") ||
+      doc.querySelector(".slst, #scform")
+    );
+    if (!isSearchContext) return [];
+
+    const liCandidates = [...doc.querySelectorAll(".slst ul > li, #threadlist ul > li, .tl ul > li")].filter(hasThreadLink);
+    if (liCandidates.length > 0) return liCandidates;
+
+    return [...doc.querySelectorAll("#threadlist table tr, .tl table tr")].filter(hasThreadLink);
+  }
+
+  /* 识别当前页面类型：forum（版块列表页）/ search（搜索结果页）/ "" */
+  function detectDiscuzPageType(doc) {
+    if (!doc || typeof doc.querySelector !== "function") return "";
+    const forumRows = doc.querySelectorAll('tbody[id^="normalthread_"]');
+    if (forumRows && forumRows.length > 0) {
+      if (doc.querySelector("#threadlisttableid, #threadlist, body.pg_forumdisplay") || forumRows.length >= 3) {
+        return "forum";
+      }
+    }
+    const searchItems = querySearchResultItems(doc);
+    if (searchItems.length > 0) {
+      return "search";
+    }
+    return "";
+  }
+
+  /* 检测是否为支持的 Discuz! 帖子列表或搜索结果页 */
   function isDiscuzForumList(doc) {
-    if (!doc || typeof doc.querySelector !== "function") return false;
-    const rows = doc.querySelectorAll('tbody[id^="normalthread_"]');
-    if (!rows || rows.length === 0) return false;
-    if (doc.querySelector("#threadlisttableid, #threadlist, body.pg_forumdisplay")) return true;
-    return rows.length >= 3;
+    return detectDiscuzPageType(doc) !== "";
+  }
+
+  /* 从搜索结果单条 <li class="pbw"> 提取帖子元数据 */
+  function extractSearchItemMeta(itemEl, baseUrl) {
+    if (!itemEl || typeof itemEl.querySelector !== "function") return null;
+    const titleLink =
+      itemEl.querySelector("h3 a") ||
+      itemEl.querySelector(".xs3 a") ||
+      itemEl.querySelector('a[href*="mod=viewthread"]') ||
+      itemEl.querySelector('a[href*="thread-"]');
+    if (!titleLink) return null;
+
+    const rawHref = titleLink.getAttribute("href") || titleLink.href || "";
+    const url = safeUrl(rawHref, baseUrl);
+    if (!url) return null;
+
+    const tid = extractTid(itemEl.id, url);
+    if (!tid) return null;
+
+    const title = cleanText(titleLink.textContent || titleLink.getAttribute("title") || `帖子 #${tid}`);
+
+    let replies = "";
+    let views = "";
+    const statText = cleanText(itemEl.querySelector("p.xg1, .xg1")?.textContent || "");
+    if (statText) {
+      const repM = statText.match(/(\d+)\s*个?回复/) || statText.match(/回复[:：\s]*(\d+)/);
+      const viewM = statText.match(/(\d+)\s*次?(?:查看|浏览)/) || statText.match(/(?:查看|浏览)[:：\s]*(\d+)/);
+      if (repM) replies = repM[1];
+      if (viewM) views = viewM[1];
+    }
+
+    const forumLink =
+      itemEl.querySelector('a.xi1[href*="forum"], a[href*="mod=forumdisplay"], a[href*="forum-"]');
+    let category = cleanText(forumLink?.textContent || "").replace(/^\[|\]$/g, "").trim();
+    if (category.length > 24) category = "";
+
+    const authorLink =
+      itemEl.querySelector('a[href*="mod=space"], a[href*="space-uid-"], a[href*="space-username-"]');
+    const author = cleanText(authorLink?.textContent || "");
+
+    let date = "";
+    for (const span of itemEl.querySelectorAll("p span, span")) {
+      if (span.querySelector("a")) continue;
+      const txt = cleanText(span.textContent || "");
+      if (/(?:\d{4}-\d{1,2}-\d{1,2}|\d+\s*(?:秒|分钟|小时|天)前|昨天|前天|半小时前)/.test(txt)) {
+        date = txt.replace(/\s+\d{1,2}:\d{2}(?::\d{2})?$/, "");
+        break;
+      }
+    }
+
+    return {
+      tid,
+      url,
+      title,
+      category,
+      author,
+      date,
+      replies,
+      views,
+      hasImageIcon: false
+    };
   }
 
   /* 从单行 normalthread tbody 提取帖子元数据 */
@@ -524,8 +623,12 @@ const forumPreviewCore = (() => {
     setSiteEnabled,
     setSiteViewMode,
     extractTid,
+    isDiscuzSearchUrl,
+    querySearchResultItems,
+    detectDiscuzPageType,
     isDiscuzForumList,
     extractThreadRowMeta,
+    extractSearchItemMeta,
     isNoiseImage,
     pickImageUrls,
     computeCoverCrop,

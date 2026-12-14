@@ -16,11 +16,12 @@ function runCoreTests() {
   assert.deepEqual(Object.keys(defaults.tasks), [
     "daily_login",
     "hm_daily_case_view",
+    "hm_star_case_repo",
     "ai_native_daily_case",
     "ai_devspace_try"
   ]);
-  assert.equal(core.DAILY_TASK_DEFS.reduce((s, d) => s + d.points, 0), 80, "4 项核心每日任务应合计 80 积分");
-  assert.equal(core.TASK_DEF_BY_TAG.hm_star_case_repo, undefined, "应排除 Star 代码仓任务");
+  assert.equal(core.DAILY_TASK_DEFS.reduce((s, d) => s + d.points, 0), 110, "5 项核心每日任务应合计 110 积分");
+  assert.equal(core.TASK_DEF_BY_TAG.hm_star_case_repo.points, 30, "应包含 Star 鸿蒙案例仓每日任务（+30 分）");
 
   const sanitized = core.sanitizeSettings({
     enabled: false,
@@ -91,7 +92,8 @@ function runCoreTests() {
   assert.equal(merged.hm_daily_case_view.runStatus, "pending_sync", "3 分钟内的异步上报应保留 pending_sync");
   assert.equal(merged.ai_native_daily_case.runStatus, "idle", "超过 12 分钟未到账应回落为 idle 供重试");
   assert.equal(merged.ai_devspace_try.url, core.DEVSPACE_TRIAL_URL, "DevSpace 链接应锁定免费非持久化体验版");
-  assert.equal(merged.hm_star_case_repo, undefined, "不应混入已排除的 Star 任务");
+  assert.equal(merged.hm_star_case_repo.points, 30, "应正常合并 Star 鸿蒙案例仓任务");
+  assert.equal(merged.hm_star_case_repo.isFinish, false);
 
   // 跨日自动清零旧状态
   const nextDayData = core.normalizeData({
@@ -127,8 +129,45 @@ function runCoreTests() {
   assert.equal(summary.effectiveDoneCount, 2);
   assert.equal(summary.earnedPoints, 10);
   assert.equal(summary.pendingPoints, 10);
-  assert.equal(summary.targetPoints, 80);
-  assert.equal(summary.badge, "2/4");
+  assert.equal(summary.targetPoints, 110);
+  assert.equal(summary.badge, "2/5");
+
+  // 7.5 Star 鸿蒙案例仓核心工具函数与异常引导摘要
+  assert.equal(core.normalizeGitCodeRepoPath("\thttps://gitcode.com/harmony-practice-center/word-check-in.git "), "harmony-practice-center/word-check-in");
+  assert.equal(core.normalizeGitCodeRepoPath("https://atomgit.com/harmony-practice-center/treehole/blob/main/README.md"), "harmony-practice-center/treehole");
+  assert.equal(core.normalizeGitCodeRepoPath("harmony-practice-center/todo_list"), "harmony-practice-center/todo_list");
+  assert.equal(core.normalizeGitCodeRepoPath("https://github.com/foo/bar"), "", "非 GitCode/AtomGit 域名应拒绝");
+  assert.equal(core.extractGitCodeUsername({ data: { atomgit_username: "dev_atom" } }), "dev_atom");
+  assert.equal(core.extractGitCodeUsername({ username: "dev_gc" }), "dev_gc");
+
+  const pickedRepos = core.pickNextUnstarredRepos(
+    [
+      { id: 1, name: "已Star仓", path_with_namespace: "harmony-practice-center/r1", starred: true },
+      { id: 2, name: "已归档仓", path_with_namespace: "harmony-practice-center/r2", starred: false, archived: true },
+      { id: 3, name: "本地记过", path_with_namespace: "harmony-practice-center/r3", starred: false },
+      { id: 4, name: "待Star仓", path_with_namespace: "harmony-practice-center/r4", starred: false }
+    ],
+    ["HARMONY-PRACTICE-CENTER/R3"]
+  );
+  assert.equal(pickedRepos.candidates.length, 1);
+  assert.equal(pickedRepos.candidates[0].pathWithNamespace, "harmony-practice-center/r4");
+  assert.equal(pickedRepos.knownStarred.includes("harmony-practice-center/r1"), true, "应归集服务端已知已 Star 仓");
+  assert.equal(core.translateHarmonyStarError("not_bound").status, "need_bind");
+  assert.equal(core.isActionNeededStatus("need_bind"), true);
+  assert.equal(core.isActionNeededStatus("need_gitcode_login"), true);
+
+  const bindNeedData = core.normalizeData({
+    loggedIn: true,
+    lastSyncDate: "2026-12-08",
+    tasks: {
+      hm_star_case_repo: {
+        runStatus: "need_bind",
+        runDetail: "请先绑定 AtomGit 账号",
+        runDate: "2026-12-08"
+      }
+    }
+  }, "2026-12-08");
+  assert.equal(core.summarizeDayStatus(bindNeedData, defaults, "2026-12-08").badge, "需绑仓号");
 
   // 8. JWT 过期时间解析与有效期推算
   const makeJwt = expSec => {
@@ -382,6 +421,8 @@ async function runServiceTests() {
   let aiDevBpStartHits = 0;
   let aiDevBpReportBody = null;
   let harmonyHeartbeats = 0;
+  let gitcodeStarredIds = [];
+  let harmonyStarCheckHits = 0;
 
   function makeResponse(status, body) {
     const text = typeof body === "string" ? body : JSON.stringify(body);
@@ -411,6 +452,7 @@ async function runServiceTests() {
           records: [
             { id: "t1", task_tag: "daily_login", title: "每日签到", points: 10, is_finish: scenario.signedInOnServer, completed_times: scenario.signedInOnServer ? 1 : 0, task_limit: 1 },
             { id: "t2", task_tag: "hm_daily_case_view", title: "每日浏览一个鸿蒙案例", points: 10, is_finish: false, completed_times: 0, task_limit: 1 },
+            { id: "t5", task_tag: "hm_star_case_repo", title: "Star一个鸿蒙案例代码仓", points: 30, is_finish: false, completed_times: 0, task_limit: 1 },
             { id: "t3", task_tag: "ai_native_daily_case", title: "体验AI云原生实践案例", points: 30, is_finish: false, completed_times: 0, task_limit: 1 },
             { id: "t4", task_tag: "ai_devspace_try", title: "体验 AI DevSpace", points: 30, is_finish: false, completed_times: 0, task_limit: 1 }
           ]
@@ -426,6 +468,46 @@ async function runServiceTests() {
     }
     if (u.endsWith("/api/growth/tasks/case-view-daily")) {
       return makeResponse(200, { logged_in: true, task: { today_status: "todo", need_seconds: 30 } });
+    }
+    if (u.endsWith("/api/growth/tasks/gitcode-star")) {
+      return makeResponse(200, {
+        logged_in: true,
+        task: {
+          task_key: "gitcode-star",
+          today_status: gitcodeStarredIds.length ? "done" : "todo",
+          git_bound: true,
+          orgs: ["harmony-practice-center"],
+          points_hint: 30
+        }
+      });
+    }
+    if (u.endsWith("/api/growth/bindings")) {
+      return makeResponse(200, { bindings: [{ provider: "gitcode", login: "hw_dev_gc" }], gitcode_ready: true });
+    }
+    if (u.endsWith("/api/growth/tasks/gitcode-star/submit")) {
+      harmonyStarCheckHits += 1;
+      const body = JSON.parse(opts.body || "{}");
+      assert.equal(body.payload?.action, "check");
+      return makeResponse(200, { completed: gitcodeStarredIds.length > 0 });
+    }
+    if (u.includes("web-api.gitcode.com/api/v2/groups/harmony-practice-center/projects")) {
+      return makeResponse(200, {
+        page_num: 1,
+        page_size: 100,
+        total: 2,
+        page_count: 1,
+        content: [
+          { id: 1001, name: "已点仓", path_with_namespace: "harmony-practice-center/already-starred", starred: true },
+          { id: 1002, name: "鸿蒙待Star仓", path_with_namespace: "harmony-practice-center/treehole", starred: false }
+        ]
+      });
+    }
+    if (u.endsWith("web-api.gitcode.com/api/v2/projects/harmony-practice-center%2Ftreehole")) {
+      return makeResponse(200, { id: 1002, name: "鸿蒙待Star仓", path_with_namespace: "harmony-practice-center/treehole", starred: false });
+    }
+    if (u.endsWith("web-api.gitcode.com/api/v2/projects/1002/star")) {
+      gitcodeStarredIds.push(1002);
+      return makeResponse(200, { star_count: 2537 });
     }
     if (u.includes("/api/cases?")) {
       return makeResponse(200, { total: 2, cases: [{ id: "hm_case_1", title: "鸿蒙端云一体签到" }] });
@@ -548,6 +630,16 @@ async function runServiceTests() {
         if (msg.type === "quiet-play:huawei-bridge-aidevbp-probe") {
           return { status: "ok", accessToken: "mock_jwt_token", refreshToken: "mock_refresh" };
         }
+        if (msg.type === "quiet-play:huawei-bridge-gitcode-probe") {
+          return {
+            status: "ok",
+            host: "gitcode.com",
+            apiBase: "https://web-api.gitcode.com",
+            accessToken: "mock_gitcode_token",
+            username: "hw_dev_gc",
+            userInfo: { username: "hw_dev_gc" }
+          };
+        }
         if (msg.type === "quiet-play:huawei-bridge-devspace-probe") {
           return { status: scenario.devspaceProbeStatus, detail: scenario.devspaceProbeStatus === "need_consent" ? "需首次签署协议" : "就绪" };
         }
@@ -598,16 +690,20 @@ async function runServiceTests() {
     if (typeof onTick === "function") await onTick(31500, 31500);
   };
 
-  // 测试场景 A：已登录 + AI 云原生网关首次 502 重试成功 + DevSpace 触发首次协议弹窗（绝不自动签）
+  // 测试场景 A：已登录 + 鸿蒙 Star 自动跳过已点仓并核验完成 + AI 云原生网关首次 502 重试成功 + DevSpace 触发首次协议弹窗（绝不自动签）
   const runRes = await sandbox.runHuaweiDailyTasks({ reason: "daily-alarm" });
   assert.equal(runRes.ok, true);
   assert.equal(runRes.loggedIn, true);
-  assert.equal(runRes.results.length, 4, "应执行全部 4 项开启的每日任务");
+  assert.equal(runRes.results.length, 5, "应执行全部 5 项开启的每日任务");
 
   const byTag = Object.fromEntries(runRes.results.map(r => [r.tag, r]));
   assert.equal(byTag.daily_login.status, "done");
   assert.equal(byTag.hm_daily_case_view.status, "pending_sync");
   assert.equal(harmonyHeartbeats, 3, "鸿蒙任务应立即发首拍心跳并在服务端轮换 session_id 后切换完成");
+  assert.equal(byTag.hm_star_case_repo.status, "pending_sync", "鸿蒙案例仓 Star 任务应自动跳过已点仓、点亮未 Star 仓并完成核验");
+  assert.deepEqual(gitcodeStarredIds, [1002], "只应对未 Star 仓库调用 1 次 POST /star");
+  assert.ok(harmonyStarCheckHits >= 2, "应先乐观核验一次并在点 Star 后再次核验完成");
+  assert.ok(runRes.data.recentCaseIds.gitcodeStarred.includes("harmony-practice-center/treehole"), "点 Star 成功后应持久化记录防重");
   assert.equal(byTag.ai_native_daily_case.status, "pending_sync", "AI 云原生 502 后应重试成功");
   assert.equal(aiDevBpStartHits, 1);
   assert.equal(aiDevBpReportBody.practice_id, "p_cloud_1");
@@ -619,9 +715,9 @@ async function runServiceTests() {
   assert.equal(bridgeFetchUrls.some(u => u.includes("/v1/hdgrowservice/user/sign-in")), true, "成长中心签到必须经由同站页面桥接发起");
   assert.equal(bridgeFetchUrls.some(u => u.includes("/api/growth/sessions/sess_rotated/heartbeat")), true, "鸿蒙心跳必须在服务端轮换后使用新 session_id");
   assert.equal(createdTabs.some(t => t.url.includes("/cases/hm_case_1")), true, "鸿蒙浏览应打开真实案例详情页作为后台上下文");
-  assert.equal(createdTabs.length, 4, "未打开的鸿蒙列表、鸿蒙案例详情、AI云原生取token与DevSpace后台页应按需创建");
+  assert.equal(createdTabs.some(t => t.url.startsWith("https://gitcode.com/harmony-practice-center")), true, "未打开 GitCode 时应按需创建后台页");
   assert.equal(createdTabs.every(t => t.active === false), true, "辅助标签页均必须为不聚焦后台页");
-  assert.equal(removedTabs.length, 4, "辅助标签页完成后必须全部关闭");
+  assert.equal(removedTabs.length, createdTabs.length, "全部辅助标签页完成后必须安全关闭零残留");
   assert.ok(alarmsMap.has(core.HUAWEI_FOLLOWUP_ALARM_NAME), "存在异步到账任务时应注册回查闹钟");
   assert.equal(notifications.length, 1, "定时任务检测到需签协议时应推送提醒通知");
   assert.match(notifications[0].id, /consent:/);
@@ -875,12 +971,337 @@ async function runAiNativeRecoveryTests() {
   }
 }
 
+/* 针对 AtomGit / GitCode 桥接白名单、禁 unstar 与三层会话自愈的专项单测 */
+async function runGitCodeBridgeTests() {
+  const bridgeCode = fs.readFileSync(path.join(__dirname, "..", "huawei-grow-bridge.js"), "utf8");
+
+  function createGitCodeHarness(hostname, fetchImpl) {
+    const lsMap = new Map();
+    let messageListener = null;
+    const localStorage = {
+      getItem: k => (lsMap.has(k) ? lsMap.get(k) : null),
+      setItem: (k, v) => { lsMap.set(k, String(v)); },
+      removeItem: k => { lsMap.delete(k); }
+    };
+    const sandbox = {
+      console, Date, Math, Promise, Set, Map, Array, Object, Number, String, Boolean, JSON, Error, RegExp, URL,
+      AbortController, encodeURIComponent,
+      atob: b64 => Buffer.from(b64, "base64").toString("binary"),
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      location: { hostname, href: `https://${hostname}/harmony-practice-center` },
+      window: { localStorage, addEventListener: () => {}, dispatchEvent: () => {}, getComputedStyle: () => ({}) },
+      localStorage,
+      document: { body: { innerText: "" }, querySelectorAll: () => [] },
+      Element: class {},
+      fetch: fetchImpl,
+      chrome: { runtime: { onMessage: { addListener: fn => { messageListener = fn; } } } }
+    };
+    vm.runInNewContext(bridgeCode, sandbox, { filename: "huawei-grow-bridge.js" });
+
+    const send = msg => new Promise(resolve => {
+      const ret = messageListener(msg, {}, resolve);
+      assert.equal(ret, true);
+    });
+    return { lsMap, send };
+  }
+
+  function makeJsonResp(status, data) {
+    const text = typeof data === "string" ? data : JSON.stringify(data);
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => text,
+      json: async () => JSON.parse(text)
+    };
+  }
+
+  // G1：严格白名单 + 严禁 /unstar
+  {
+    let fetchHits = 0;
+    const h = createGitCodeHarness("gitcode.com", async (url, opts) => {
+      fetchHits += 1;
+      assert.equal(url, "https://web-api.gitcode.com/api/v2/projects/10597215/star");
+      assert.equal(opts.headers.Authorization, "Bearer tok_gc");
+      assert.equal(opts.headers["X-App-Channel"], "gitcode-fe");
+      return makeJsonResp(200, { star_count: 100 });
+    });
+    h.lsMap.set("access_token", "tok_gc");
+
+    const blockedUnstar = await h.send({
+      type: "quiet-play:huawei-bridge-fetch",
+      url: "https://web-api.gitcode.com/api/v2/projects/10597215/unstar",
+      method: "POST"
+    });
+    assert.equal(blockedUnstar.ok, false);
+    assert.equal(blockedUnstar.status, 403, "必须严格拦截任何 unstar 请求并返回 403");
+
+    const blockedDelete = await h.send({
+      type: "quiet-play:huawei-bridge-fetch",
+      url: "https://web-api.gitcode.com/api/v2/projects/10597215",
+      method: "POST"
+    });
+    assert.equal(blockedDelete.status, 400, "非白名单写接口必须返回 400");
+
+    const okStar = await h.send({
+      type: "quiet-play:huawei-bridge-fetch",
+      url: "https://web-api.gitcode.com/api/v2/projects/10597215/star",
+      method: "POST"
+    });
+    assert.equal(okStar.ok, true);
+    assert.equal(fetchHits, 1);
+  }
+
+  // G2：无 localStorage access_token 时借 SSO Cookie 调用 /uc/api/v1/user/oauth/token 换票并验活
+  {
+    const h = createGitCodeHarness("atomgit.com", async (url, opts) => {
+      if (url === "https://web-api.atomgit.com/uc/api/v1/user/oauth/token") {
+        return makeJsonResp(200, { access_token: "atom_sso_tok", refresh_token: "atom_rt" });
+      }
+      if (url === "https://web-api.atomgit.com/uc/api/v1/user/oauth/userInfo") {
+        assert.equal(opts.headers.Authorization, "Bearer atom_sso_tok");
+        return makeJsonResp(200, { data: { username: "atom_user_1" } });
+      }
+      throw new Error("未预期请求: " + url);
+    });
+    const res = await h.send({ type: "quiet-play:huawei-bridge-gitcode-probe" });
+    assert.equal(res.status, "ok");
+    assert.equal(res.apiBase, "https://web-api.atomgit.com");
+    assert.equal(res.username, "atom_user_1");
+    assert.equal(h.lsMap.get("access_token"), "atom_sso_tok");
+  }
+
+  // G3：旧 access_token 返回 401 时走 /uc/api/v1/user/token/refresh 自动续签并验活
+  {
+    let refreshCalled = 0;
+    const h = createGitCodeHarness("gitcode.com", async (url, opts) => {
+      if (url === "https://web-api.gitcode.com/uc/api/v1/user/oauth/userInfo") {
+        if (opts.headers.Authorization === "Bearer tok_new") {
+          return makeJsonResp(200, { username: "gc_refreshed" });
+        }
+        return makeJsonResp(401, { error_message: "Unauthorized" });
+      }
+      if (url === "https://web-api.gitcode.com/uc/api/v1/user/token/refresh") {
+        refreshCalled += 1;
+        assert.equal(opts.body, "refresh_token=rt_good");
+        return makeJsonResp(200, { access_token: "tok_new", refresh_token: "rt_next" });
+      }
+      throw new Error("未预期请求: " + url);
+    });
+    h.lsMap.set("access_token", "tok_stale");
+    h.lsMap.set("refresh_token", "rt_good");
+
+    const res = await h.send({ type: "quiet-play:huawei-bridge-gitcode-probe" });
+    assert.equal(res.status, "ok");
+    assert.equal(refreshCalled, 1);
+    assert.equal(res.username, "gc_refreshed");
+    assert.equal(h.lsMap.get("refresh_token"), "rt_next");
+  }
+}
+
+/* 针对鸿蒙案例仓 Star 任务的边界与异常分支专项单测 */
+async function runHarmonyStarTests() {
+  const serviceCode = fs.readFileSync(path.join(__dirname, "..", "huawei-grow-service.js"), "utf8");
+
+  function createStarSandbox({ bridgeFetch, gitcodeProbe }) {
+    const createdTabs = [];
+    const removedTabs = [];
+    const tabStore = new Map();
+    let tabSeq = 700;
+    const chrome = {
+      storage: { local: { get: async () => ({}), set: async () => {} } },
+      alarms: { create: async () => {}, clear: async () => {}, get: async () => null, onAlarm: { addListener: () => {} } },
+      notifications: { create: async () => {}, clear: async () => {}, onClicked: { addListener: () => {} } },
+      tabs: {
+        query: async () => [],
+        create: async opts => {
+          const id = ++tabSeq;
+          const tab = { id, url: opts.url, active: Boolean(opts.active), status: "complete", discarded: false };
+          tabStore.set(id, tab);
+          createdTabs.push(tab);
+          return tab;
+        },
+        get: async id => tabStore.get(id) || null,
+        remove: async id => { tabStore.delete(id); removedTabs.push(id); },
+        sendMessage: async (tabId, msg) => {
+          const tab = tabStore.get(tabId);
+          if (!tab) throw new Error("tab not found");
+          const host = new URL(tab.url).hostname;
+          if (msg.type === "quiet-play:huawei-bridge-ping") return { ok: true, host };
+          if (msg.type === "quiet-play:huawei-bridge-gitcode-probe") return gitcodeProbe(host, tab);
+          if (msg.type === "quiet-play:huawei-bridge-fetch") return bridgeFetch(msg.url, msg, host);
+          return null;
+        },
+        onRemoved: { addListener: () => {}, removeListener: () => {} },
+        onUpdated: { addListener: () => {}, removeListener: () => {} }
+      },
+      runtime: {
+        getURL: p => `chrome-extension://test-ext/${p}`,
+        getPlatformInfo: async () => ({ os: "win" }),
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} }
+      }
+    };
+    const sandbox = {
+      console, Date, Math, Promise, Set, Map, Array, Object, Number, String, Boolean, JSON, Error, RegExp,
+      encodeURIComponent, AbortController,
+      crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000003" },
+      setTimeout: fn => { fn(); return 0; },
+      clearTimeout: () => {},
+      fetch: async () => { throw new Error("不应绕过同站桥接直调 fetch"); },
+      chrome,
+      huaweiGrowCore: core
+    };
+    vm.runInNewContext(serviceCode, sandbox, { filename: "huawei-grow-service.js" });
+    sandbox.sleep = async () => {};
+    return { sandbox, createdTabs, removedTabs };
+  }
+
+  // S1：鸿蒙未绑定 GitCode -> 返回 need_bind，绝不打开 GitCode 标签页
+  {
+    const { sandbox, createdTabs, removedTabs } = createStarSandbox({
+      gitcodeProbe: () => { throw new Error("未绑定时不应探查 GitCode"); },
+      bridgeFetch: async url => {
+        if (url.endsWith("/api/growth/tasks/gitcode-star")) {
+          return { ok: true, status: 200, json: { logged_in: true, task: { today_status: "todo", git_bound: false } }, text: "" };
+        }
+        if (url.endsWith("/api/growth/bindings")) {
+          return { ok: true, status: 200, json: { bindings: [], gitcode_ready: true }, text: "" };
+        }
+        throw new Error("未预期请求: " + url);
+      }
+    });
+    const res = await sandbox.executeHarmonyStarCaseRepo([], () => {});
+    assert.equal(res.status, "need_bind");
+    assert.equal(createdTabs.length, 1);
+    assert.equal(removedTabs.length, 1);
+  }
+
+  // S2：浏览器登录 GitCode 账号与鸿蒙绑定账号不一致 -> 返回 need_gitcode_login 且绝不点 Star
+  {
+    let starHits = 0;
+    const { sandbox, removedTabs, createdTabs } = createStarSandbox({
+      gitcodeProbe: () => ({
+        status: "ok",
+        host: "gitcode.com",
+        apiBase: "https://web-api.gitcode.com",
+        accessToken: "tok",
+        username: "other_user",
+        userInfo: { username: "other_user" }
+      }),
+      bridgeFetch: async url => {
+        if (url.endsWith("/api/growth/tasks/gitcode-star")) {
+          return { ok: true, status: 200, json: { logged_in: true, task: { today_status: "todo", git_bound: true, orgs: ["harmony-practice-center"] } }, text: "" };
+        }
+        if (url.endsWith("/api/growth/bindings")) {
+          return { ok: true, status: 200, json: { bindings: [{ provider: "gitcode", login: "bound_user" }] }, text: "" };
+        }
+        if (url.endsWith("/api/growth/tasks/gitcode-star/submit")) {
+          return { ok: true, status: 200, json: { completed: false }, text: "" };
+        }
+        if (url.endsWith("/star")) starHits += 1;
+        throw new Error("未预期请求: " + url);
+      }
+    });
+    const res = await sandbox.executeHarmonyStarCaseRepo([], () => {});
+    assert.equal(res.status, "need_gitcode_login");
+    assert.match(res.detail, /不一致/);
+    assert.equal(starHits, 0, "账号不一致时绝不能执行 Star");
+    assert.equal(removedTabs.length, createdTabs.length);
+  }
+
+  // S3：gitcode.com 未登录，但 atomgit.com 已登录 -> 自动切换 atomgit.com，跳过实测已 Star 仓并对未 Star 仓完成点 Star 与核验
+  {
+    let starredProjectId = null;
+    const { sandbox, createdTabs, removedTabs } = createStarSandbox({
+      gitcodeProbe: host => {
+        if (host === "gitcode.com") return { status: "need_login", host, apiBase: "https://web-api.gitcode.com" };
+        return {
+          status: "ok",
+          host: "atomgit.com",
+          apiBase: "https://web-api.atomgit.com",
+          accessToken: "atom_tok",
+          username: "my_dev",
+          userInfo: { username: "my_dev" }
+        };
+      },
+      bridgeFetch: async url => {
+        if (url.endsWith("/api/growth/tasks/gitcode-star")) {
+          return { ok: true, status: 200, json: { logged_in: true, task: { today_status: starredProjectId ? "done" : "todo", git_bound: true, orgs: ["harmony-practice-center"], points_hint: 30 } }, text: "" };
+        }
+        if (url.endsWith("/api/growth/bindings")) {
+          return { ok: true, status: 200, json: { bindings: [{ provider: "gitcode", login: "my_dev" }] }, text: "" };
+        }
+        if (url.endsWith("/api/growth/tasks/gitcode-star/submit")) {
+          return { ok: true, status: 200, json: { completed: Boolean(starredProjectId) }, text: "" };
+        }
+        if (url.startsWith("https://web-api.atomgit.com/api/v2/groups/harmony-practice-center/projects")) {
+          return {
+            ok: true,
+            status: 200,
+            json: {
+              page_count: 1,
+              content: [
+                { id: 201, name: "仓A", path_with_namespace: "harmony-practice-center/repo-a", starred: null },
+                { id: 202, name: "仓B", path_with_namespace: "harmony-practice-center/repo-b", starred: null }
+              ]
+            },
+            text: ""
+          };
+        }
+        if (url.endsWith("/api/v2/projects/harmony-practice-center%2Frepo-a")) {
+          return { ok: true, status: 200, json: { id: 201, name: "仓A", starred: true }, text: "" };
+        }
+        if (url.endsWith("/api/v2/projects/harmony-practice-center%2Frepo-b")) {
+          return { ok: true, status: 200, json: { id: 202, name: "仓B", starred: false }, text: "" };
+        }
+        if (url.endsWith("/api/v2/projects/202/star")) {
+          starredProjectId = 202;
+          return { ok: true, status: 200, json: { star_count: 10 }, text: "" };
+        }
+        throw new Error("未预期请求: " + url);
+      }
+    });
+    const res = await sandbox.executeHarmonyStarCaseRepo([], () => {});
+    assert.equal(res.status, "pending_sync");
+    assert.equal(starredProjectId, 202, "应自动跳过实测已 Star 的 201 并只 Star 202");
+    assert.equal(res.nextStarredRepos.includes("harmony-practice-center/repo-b"), true);
+    assert.equal(createdTabs.some(t => t.url.startsWith("https://atomgit.com/")), true, "gitcode.com 未登录时应自动回退探测 atomgit.com");
+    assert.equal(removedTabs.length, createdTabs.length);
+  }
+
+  // S4：今天早些时候已手动 Star，阶段 A 乐观核验直接达标 -> 零新增 Star、不打开 GitCode 标签页
+  {
+    const { sandbox, createdTabs, removedTabs } = createStarSandbox({
+      gitcodeProbe: () => { throw new Error("已达标不应打开 GitCode"); },
+      bridgeFetch: async url => {
+        if (url.endsWith("/api/growth/tasks/gitcode-star")) {
+          return { ok: true, status: 200, json: { logged_in: true, task: { today_status: "todo", git_bound: true, orgs: ["harmony-practice-center"] } }, text: "" };
+        }
+        if (url.endsWith("/api/growth/bindings")) {
+          return { ok: true, status: 200, json: { bindings: [{ provider: "gitcode", login: "my_dev" }] }, text: "" };
+        }
+        if (url.endsWith("/api/growth/tasks/gitcode-star/submit")) {
+          return { ok: true, status: 200, json: { completed: true }, text: "" };
+        }
+        throw new Error("未预期请求: " + url);
+      }
+    });
+    const res = await sandbox.executeHarmonyStarCaseRepo([], () => {});
+    assert.equal(res.status, "pending_sync");
+    assert.equal(createdTabs.length, 1, "只应打开一次鸿蒙站核验，绝不多开 GitCode 页");
+    assert.equal(removedTabs.length, 1);
+  }
+}
+
 async function main() {
   runCoreTests();
   await runBridgeTests();
+  await runGitCodeBridgeTests();
   await runServiceTests();
   await runAiNativeRecoveryTests();
-  console.log("华为云每日积分模块单元测试全部通过（核心逻辑 + 桥接脚本 + 服务编排 + AI云原生401自愈闭环）");
+  await runHarmonyStarTests();
+  console.log("华为云每日积分模块单元测试全部通过（核心逻辑 + 桥接脚本 + GitCode白名单与自愈 + 服务编排 + AI云原生401自愈 + 鸿蒙Star边界）");
 }
 
 main().catch(err => {

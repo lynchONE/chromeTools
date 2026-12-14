@@ -1,4 +1,4 @@
-/* 中国纪念币发行与预约日历 · 瑞士极简排版与低饱和语义色 */
+/* 中国纪念币发行与预约日历 · 晴空排版与低饱和语义色 */
 
 :root {
   /* 低饱和编辑感日历语义色（浅色） */
@@ -692,7 +692,7 @@ body {
   min-width: 0;
 }
 
-/* 瑞士极简左竖条日历胶囊 */
+/* 晴空左竖条日历胶囊 */
 .cal-pill {
   display: block;
   width: 100%;
@@ -1349,4 +1349,24 @@ body {
     width: calc(100vw - 32px);
     right: -8px;
   }
+}
+
+.seg-btn.is-active { color: var(--accent-strong); }
+.province-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-popover { max-height: calc(100dvh - 140px); overflow-y: auto; }
+.cal-day:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.cal-header { background: var(--surface-subtle); }
+@media (max-width: 640px) {
+  .topbar { position: relative; padding: 11px 12px; backdrop-filter: none; }
+  .settings-wrap { position: static; }
+  .settings-popover { position: fixed; top: 12px; right: 12px; width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
+  .workspace { padding: 12px; grid-template-columns: minmax(0, 1fr); }
+  .cal-header { padding: 10px; }
+  .cal-nav, .cal-legend { flex-wrap: wrap; }
+  .cal-nav { gap: 4px; }
+  .month-title { min-width: 92px; font-size: 14px; }
+  .today-tag { display: none; }
+  .cal-day { min-height: 65px; }
+  .day-num { flex-shrink: 0; }
+  .detail-panel { min-width: 0; }
 }

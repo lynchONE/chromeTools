@@ -1,9 +1,10 @@
-/* Discuz! 论坛桌面端帖子列表预览图增强（原列表缩略图 + 悬停大图 / 卡片网格双模式切换） */
+/* Discuz! 论坛桌面端帖子列表与搜索结果页预览图增强（原列表缩略图 + 悬停大图 / 卡片网格双模式切换） */
 (() => {
   if (window !== window.top) return;
   if (!/^https?:$/.test(location.protocol)) return;
   if (typeof forumPreviewCore === "undefined") return;
-  if (!forumPreviewCore.isDiscuzForumList(document)) return;
+  const pageType = forumPreviewCore.detectDiscuzPageType(document);
+  if (!pageType) return;
 
   const APPEARANCE_KEY = "quiet-play:appearance";
   const STYLE_ID = "quiet-play-fp-style";
@@ -32,7 +33,8 @@
   let siteEnabled = true;
 
   let threadListRoot = null;
-  let threadTable = null;
+  let originalListEl = null;
+  let searchBoxEl = null;
   let toolbarEl = null;
   let gridEl = null;
   let overlayHost = null;
@@ -311,25 +313,25 @@
     }
   }
 
-  /* ---------- 注入页面内样式（严格 .qp-fp-* 作用域，遵循瑞士极简暖灰体系） ---------- */
+  /* ---------- 注入页面内样式（严格 .qp-fp-* 作用域，遵循晴空侧栏配色） ---------- */
   function ensurePageStyles() {
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
       .qp-fp-scope {
-        --qp-bg: #f7f7f5;
+        --qp-bg: #f5f7fc;
         --qp-surface: #ffffff;
-        --qp-subtle: #f2f1ed;
-        --qp-hover: #eae9e3;
-        --qp-ink: #18181b;
-        --qp-ink-2: #3f3f46;
-        --qp-muted: #71717a;
-        --qp-line: #e6e5e0;
-        --qp-line-strong: #d4d3cc;
-        --qp-primary: #18181b;
+        --qp-subtle: #f4f7fc;
+        --qp-hover: #eaf1fc;
+        --qp-ink: #17243f;
+        --qp-ink-2: #425470;
+        --qp-muted: #5e708b;
+        --qp-line: #e0e7f2;
+        --qp-line-strong: #c6d3e5;
+        --qp-primary: #2462df;
         --qp-primary-fg: #ffffff;
-        --qp-accent: #2563eb;
+        --qp-accent: #2969ed;
         --qp-accent-soft: rgb(37 99 235 / 0.1);
         --qp-warm: #b45309;
         --qp-warm-soft: rgb(180 83 9 / 0.1);
@@ -344,18 +346,18 @@
         box-sizing: border-box;
       }
       .qp-fp-scope[data-qp-theme="dark"] {
-        --qp-bg: #121215;
-        --qp-surface: #1b1b20;
-        --qp-subtle: #232329;
-        --qp-hover: #2b2b33;
-        --qp-ink: #f4f4f5;
-        --qp-ink-2: #d4d4d8;
-        --qp-muted: #9898a3;
+        --qp-bg: #141823;
+        --qp-surface: #1d2534;
+        --qp-subtle: #242e40;
+        --qp-hover: #2b3750;
+        --qp-ink: #eef3ff;
+        --qp-ink-2: #d0dcf2;
+        --qp-muted: #adbed7;
         --qp-line: rgb(255 255 255 / 0.1);
         --qp-line-strong: rgb(255 255 255 / 0.18);
-        --qp-primary: #f4f4f5;
-        --qp-primary-fg: #101012;
-        --qp-accent: #60a5fa;
+        --qp-primary: #316be2;
+        --qp-primary-fg: #ffffff;
+        --qp-accent: #90b9ff;
         --qp-accent-soft: rgb(96 165 250 / 0.16);
         --qp-warm: #fbbf24;
         --qp-warm-soft: rgb(251 191 36 / 0.14);
@@ -494,12 +496,16 @@
         display: none !important;
       }
 
-      /* 隐藏原表（切换到卡片网格时）及仅看有图筛选 */
-      .qp-fp-table-hidden {
+      /* 隐藏原列表（切换到卡片网格时）、仅看有图筛选与搜索页宽度自适应 */
+      .qp-fp-list-hidden {
         display: none !important;
       }
-      tbody.qp-fp-row-filtered {
+      .qp-fp-row-filtered {
         display: none !important;
+      }
+      .qp-fp-search-expanded {
+        width: auto !important;
+        max-width: 100% !important;
       }
 
       /* ===== 模式 1：原列表内嵌低清缩略图条 ===== */
@@ -1402,15 +1408,25 @@
   /* ---------- 渲染单个帖子的列表低清缩略图条 ---------- */
   function ensureStripElement(item) {
     if (item.stripEl && item.stripEl.isConnected) return item.stripEl;
-    const titleCell =
-      item.tbody.querySelector("th.common, th.new, th.lock, th") ||
-      item.tbody.querySelector("td");
-    if (!titleCell) return null;
     const strip = document.createElement("div");
     strip.className = "qp-fp-strip qp-fp-scope";
     strip.dataset.qpTheme = resolveEffectiveTheme();
     strip.dataset.tid = item.tid;
-    titleCell.appendChild(strip);
+
+    if (pageType === "search" && item.rowEl.tagName !== "TR") {
+      const heading = item.rowEl.querySelector("h3, .xs3");
+      if (heading) {
+        heading.insertAdjacentElement("afterend", strip);
+      } else {
+        item.rowEl.appendChild(strip);
+      }
+    } else {
+      const titleCell =
+        item.rowEl.querySelector("th.common, th.new, th.lock, th") ||
+        item.rowEl.querySelector("td");
+      if (!titleCell) return null;
+      titleCell.appendChild(strip);
+    }
     item.stripEl = strip;
     return strip;
   }
@@ -1725,7 +1741,7 @@
         item.status === "empty";
 
       if (shouldHide) hiddenByFilter++;
-      item.tbody.classList.toggle("qp-fp-row-filtered", shouldHide && currentMode === "list");
+      item.rowEl.classList.toggle("qp-fp-row-filtered", shouldHide && currentMode === "list");
       if (item.cardEl) {
         item.cardEl.hidden = shouldHide;
         if (!shouldHide) visibleCards++;
@@ -1803,17 +1819,32 @@
   /* ---------- 构建顶部极简工具条与卡片容器 ---------- */
   function ensureToolbarAndGrid() {
     ensurePageStyles();
-    if (!threadTable) {
-      threadTable = document.querySelector("#threadlisttableid") ||
-        document.querySelector('tbody[id^="normalthread_"]')?.closest("table");
-    }
-    if (!threadListRoot) {
-      threadListRoot = document.querySelector("#threadlist") || threadTable?.parentElement;
-    }
-    if (!threadTable || !threadListRoot) return;
+    let anchorParent = null;
+    let insertBeforeNode = null;
 
-    const anchorParent = threadTable.closest("form")?.parentElement || threadTable.parentElement;
-    const insertBeforeNode = threadTable.closest("form") || threadTable;
+    if (pageType === "search") {
+      if (!originalListEl || !originalListEl.isConnected) {
+        const firstItem = forumPreviewCore.querySearchResultItems(document)[0];
+        originalListEl = firstItem?.closest("ul, ol, table") || firstItem?.parentElement || document.querySelector(".slst ul, #threadlist ul");
+      }
+      if (!originalListEl) return;
+      searchBoxEl = originalListEl.closest(".slst");
+      threadListRoot = searchBoxEl || originalListEl.parentElement;
+      anchorParent = originalListEl.parentElement;
+      insertBeforeNode = originalListEl;
+    } else {
+      if (!originalListEl || !originalListEl.isConnected) {
+        originalListEl = document.querySelector("#threadlisttableid") ||
+          document.querySelector('tbody[id^="normalthread_"]')?.closest("table");
+      }
+      if (!threadListRoot || !threadListRoot.isConnected) {
+        threadListRoot = document.querySelector("#threadlist") || originalListEl?.parentElement;
+      }
+      if (!originalListEl || !threadListRoot) return;
+      anchorParent = originalListEl.closest("form")?.parentElement || originalListEl.parentElement;
+      insertBeforeNode = originalListEl.closest("form") || originalListEl;
+    }
+    if (!anchorParent || !insertBeforeNode) return;
 
     if (!toolbarEl || !toolbarEl.isConnected) {
       toolbarEl = document.createElement("div");
@@ -1915,7 +1946,7 @@
 
   function applyAllUI() {
     ensureToolbarAndGrid();
-    if (!toolbarEl || !gridEl || !threadTable) return;
+    if (!toolbarEl || !gridEl || !originalListEl) return;
     const theme = resolveEffectiveTheme();
     toolbarEl.dataset.qpTheme = theme;
     gridEl.dataset.qpTheme = theme;
@@ -1927,18 +1958,20 @@
       closeLightbox();
       toolbarEl.hidden = true;
       gridEl.hidden = true;
-      threadTable.classList.remove("qp-fp-table-hidden");
+      originalListEl.classList.remove("qp-fp-list-hidden");
+      searchBoxEl?.classList.remove("qp-fp-search-expanded");
       for (const tid of threadOrder) {
         const item = threads.get(tid);
         if (!item) continue;
         if (item.stripEl) item.stripEl.hidden = true;
-        item.tbody.classList.remove("qp-fp-row-filtered");
+        item.rowEl.classList.remove("qp-fp-row-filtered");
       }
       return;
     }
 
     toolbarEl.hidden = false;
     toolbarEl.classList.toggle("is-off", currentMode === "off");
+    searchBoxEl?.classList.toggle("qp-fp-search-expanded", currentMode !== "off");
 
     for (const btn of toolbarEl.querySelectorAll("button[data-fp-mode]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.fpMode === currentMode));
@@ -1972,16 +2005,16 @@
       clearImageQueue();
       hideHoverPreview(0);
       gridEl.hidden = true;
-      threadTable.classList.remove("qp-fp-table-hidden");
+      originalListEl.classList.remove("qp-fp-list-hidden");
       for (const tid of threadOrder) {
         const item = threads.get(tid);
         if (!item) continue;
         if (item.stripEl) item.stripEl.hidden = true;
-        item.tbody.classList.remove("qp-fp-row-filtered");
+        item.rowEl.classList.remove("qp-fp-row-filtered");
       }
     } else if (currentMode === "list") {
       gridEl.hidden = true;
-      threadTable.classList.remove("qp-fp-table-hidden");
+      originalListEl.classList.remove("qp-fp-list-hidden");
       for (const tid of threadOrder) {
         const item = threads.get(tid);
         if (item) renderItemStrip(item);
@@ -1990,7 +2023,7 @@
       hideHoverPreview(0);
       gridEl.hidden = false;
       gridEl.dataset.density = settings.cardDensity;
-      threadTable.classList.add("qp-fp-table-hidden");
+      originalListEl.classList.add("qp-fp-list-hidden");
       for (const tid of threadOrder) {
         const item = threads.get(tid);
         if (item) {
@@ -2199,20 +2232,24 @@
 
   /* ---------- 扫描帖子行与可视区域观察 ---------- */
   function scanThreadRows() {
-    const rows = document.querySelectorAll('tbody[id^="normalthread_"]');
+    const rows = pageType === "search"
+      ? forumPreviewCore.querySearchResultItems(document)
+      : [...document.querySelectorAll('tbody[id^="normalthread_"]')];
     let added = false;
-    for (const tbody of rows) {
-      const meta = forumPreviewCore.extractThreadRowMeta(tbody, location.href);
+    for (const rowEl of rows) {
+      const meta = pageType === "search"
+        ? forumPreviewCore.extractSearchItemMeta(rowEl, location.href)
+        : forumPreviewCore.extractThreadRowMeta(rowEl, location.href);
       if (!meta) continue;
       if (threads.has(meta.tid)) {
-        threads.get(meta.tid).tbody = tbody;
+        threads.get(meta.tid).rowEl = rowEl;
         continue;
       }
 
       const cached = sessionCache[meta.tid];
       const item = {
         ...meta,
-        tbody,
+        rowEl,
         stripEl: null,
         cardEl: null,
         status: cached ? cached.status : "idle",
@@ -2247,7 +2284,7 @@
     for (const tid of threadOrder) {
       const item = threads.get(tid);
       if (!item || item.status === "ok" || item.status === "empty") continue;
-      const target = currentMode === "grid" ? item.cardEl : item.tbody;
+      const target = currentMode === "grid" ? item.cardEl : item.rowEl;
       if (!target) continue;
       target.dataset.qpObserveTid = tid;
       intersectionObserver.observe(target);
@@ -2255,7 +2292,7 @@
   }
 
   function setupDynamicRowObserver() {
-    if (tableObserver || !threadTable) return;
+    if (tableObserver || !originalListEl) return;
     tableObserver = new MutationObserver(() => {
       clearTimeout(scanRowsTimer);
       scanRowsTimer = setTimeout(() => {
@@ -2265,7 +2302,7 @@
         }
       }, 220);
     });
-    tableObserver.observe(threadTable, { childList: true });
+    tableObserver.observe(originalListEl, { childList: true });
   }
 
   /* ---------- 与弹窗和存储双向同步 ---------- */
@@ -2301,6 +2338,7 @@
       respond({
         ok: true,
         isForumList: true,
+        pageType,
         site: currentSite,
         enabled: siteEnabled,
         mode: currentMode,

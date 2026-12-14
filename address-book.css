@@ -1,11 +1,11 @@
-/* 智能地址簿与中英文自动填表工作台 · 瑞士极简暖灰留白设计 */
+/* 智能地址簿与中英文自动填表工作台 · 晴空侧栏 */
 
 body {
   margin: 0;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -174,7 +174,7 @@ body {
 
 .panel-head h2 {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 680;
   color: var(--ink);
   display: inline-flex;
@@ -610,9 +610,10 @@ body {
 }
 
 @media (max-width: 1080px) {
-  .workspace {
-    grid-template-columns: 1fr;
-  }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .side-col { display: contents; }
+  .side-col > :last-child { grid-row: 3; }
+  .editor-col { grid-row: 2; }
   .bilingual-grid {
     grid-template-columns: 1fr;
   }
@@ -626,4 +627,29 @@ body {
   .span-2 {
     grid-column: span 1;
   }
+}
+
+.panel:focus-within, .smart-parse-panel:focus-within { border-color: var(--accent-border); }
+.panel-head h2 { font-size: 15px; }
+.panel, .save-bar { min-width: 0; }
+.editor-form :is(input, select), .parse-textarea { scroll-margin-block: 110px; }
+.save-bar { position: sticky; bottom: 10px; z-index: 3; box-shadow: var(--shadow-md); }
+.btn:focus-visible, .field input:focus, .parse-textarea:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+.profile-list { max-height: min(34vh, 390px); }
+@media (max-width: 640px) {
+  .topbar { padding: 10px 12px; }
+  .topbar-actions { gap: 5px; }
+  .topbar-actions .btn { padding-inline: 7px; font-size: 12px; }
+  .sync-meta { display: none; }
+  .workspace { padding: 12px; gap: 12px; }
+  .panel, .save-bar { padding: 12px; }
+  .panel-head, .parse-actions, .save-actions, .lang-row { flex-wrap: wrap; }
+  .panel-head .text-link { white-space: nowrap; }
+  .save-bar { bottom: 0; gap: 8px; }
+  .save-actions { gap: 4px; }
+  .save-actions .btn { padding-inline: 6px; font-size: 12px; }
+  .privacy-note { font-size: 11px; }
+}
+@media (max-height: 530px) {
+  .topbar, .save-bar { position: static; }
 }

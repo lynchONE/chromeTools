@@ -636,3 +636,79 @@
 3. **测试与真机跨域验证**：
    - 扩充 `tests/forum-preview.cjs` 至 11 组断言（含 v1→v2 迁移、`computeCoverCrop`、`sliceFirstPostRegion`、`data-thumb`），全部单测与语法校验通过。
    - 在真实 Chrome 中构建**独立无 CORS 响应头的跨域图床服务**完成实测与目视截图验收：验证默认 3 张 `144×102` 画布（DOM 零残留高清 `<img>`）、`+9` 徽章、`1图 ↔ 3图` 切换零新增图片请求、卡片 `320×200` 低清画布与纯文字帖分类角标完整显示，并去除 180ms 淡入延迟使出图更干脆利落；同步更新 `README.md`。
+
+
+## 第四十五阶段：扩展支持 Discuz! 搜索结果页（`search.php?mod=forum`）双模式预览（已完成）
+
+### 需求背景
+- 此前 `forum-preview` 仅匹配版块列表页的 `tbody[id^="normalthread_"]`，在 Discuz 搜索结果页（`search.php?mod=forum&searchid=...`）未能启用预览功能。
+
+### 实施方案与验证
+1. **搜索结果页识别与元数据提取（`forum-preview-core.js`）**：
+   - 新增 `detectDiscuzPageType()`（区分 `forum` 与 `search`）、`isDiscuzSearchUrl()`、`querySearchResultItems()`（兼容标准 `<li class="pbw" id="{tid}">`、自定义无 `.pbw` 的 `.slst ul > li` 及表格型搜索模板，并严格要求包含 `viewthread` / `thread-` / `tid=` 链接以避免误触发）及 `extractSearchItemMeta()`（提取含高亮词的标题、回复/查看数、所属版块名、作者与日期）。
+   - 增强 `extractTid()` 以支持搜索结果的纯数字 `li.pbw[id]` 与带 `highlight=` 查询参数的链接。
+2. **搜索页双模式渲染与布局自适应（`forum-preview.js` / `popup.html` / `popup.js` / `manifest.json`）**：
+   - 将列表容器与行节点抽象为通用的 `originalListEl` / `rowEl`，在搜索页将低清 3 图缩略条直接插入每条结果 `<h3>` 标题下方；启用预览时自动为 Discuz 搜索页 `.slst` 添加 `.qp-fp-search-expanded` 解除默认 `760px` 窄栏约束，切换到卡片网格时隐藏原 `<ul>` 同时保留底部分页 `.pgs`，并在卡片左上角展示所属版块角标；与版块列表页共享同源 `sessionStorage` 会话缓存（扩展版本更新至 `1.14.2`）。
+3. **测试与真机验收**：
+   - 扩充 `tests/forum-preview.cjs` 至 12 组断言（新增搜索页 URL、TID 与 `<li class="pbw">` 元数据提取校验），全部 4 套单元测试与语法检查通过。
+   - 在真实 Chrome 中模拟 `search.php?mod=forum&searchid=...` 完成端到端与目视截图验收：确认自动识别、`.slst` 宽度由 `760px` 扩展至 `1122px`、每条默认展示 3 张 `144×102` 低清画布、同源复用版块页缓存实现零新增帖子请求、卡片网格保留分页与所属版块角标以及「仅看有图」筛选正常，全程零运行时异常；同步更新 `README.md`。
+
+
+## 第四十六阶段：华为云每日签到新增支持「Star 一个鸿蒙案例代码仓」（+30 积分/天）（已完成）
+
+### 线上调研结论
+- 核实华为云开发者成长中心线上全部 5 项每日任务，唯一尚未支持的是 `hm_star_case_repo`（**Star 一个鸿蒙案例代码仓**，+30 积分/天，支持后每日积分上限由 80 分提升至 **110 分**；按用户要求不恢复周/月任务）。
+- 对照鸿蒙实践中心（`GrowthCenterView-DG15DfgU.js`）与 AtomGit / GitCode（`CCz8NA_Y.js`、`DyukNIf0.js`、`CWjLLYJp.js`）真实前端源码确认完整链路：
+  1. 鸿蒙实践中心通过 `GET /api/growth/tasks/gitcode-star`、`GET /api/growth/bindings` 与 `POST /api/growth/tasks/gitcode-star/submit`（`{ case_id: null, payload: { action: "check" } }`）查询绑定关系、目标组织/仓库（如 `harmony-practice-center`，当前共 76 个项目）及触发核验发分。
+  2. `gitcode.com` 与 `atomgit.com` 共用同套前端与精确同域 CORS 的 Web API（`web-api.gitcode.com` / `web-api.atomgit.com`），通过 `GET /uc/api/v1/user/oauth/token`、`POST /uc/api/v1/user/token/refresh`、`GET /uc/api/v1/user/oauth/userInfo` 完成同站无感鉴权，通过 `GET /api/v2/groups/{org}/projects` 与 `GET /api/v2/projects/{encodedPath}` 识别 `starred` 状态及数字 `id`，再调用 `POST /api/v2/projects/{id}/star` 点亮 Star（无需用户手动配置 Token）。
+
+### 实施方案
+1. **核心模型与纯工具函数（`huawei-grow-core.js`）**：
+   - 将 `hm_star_case_repo` 加入 `DAILY_TASK_DEFS` 与 `DEFAULT_SETTINGS.tasks`（合计 5 项、110 积分/天），在 `recentCaseIds` 中新增 `gitcodeStarred`（最多持久化 200 条小写路径以覆盖全部鸿蒙仓）。
+   - 新增 `normalizeGitCodeRepoPath()`（兼容前导空白/制表符、`.git`、`/blob/...` 及 `gitcode.com`/`atomgit.com` 双域名）、`extractGitCodeUsername()`、`pickNextUnstarredRepos()` 与 `translateHarmonyStarError()`；在 `isActionNeededStatus()`、`summarizeDayStatus()` 与 `buildRunSummary()` 中新增 `need_bind`（需绑仓号）与 `need_gitcode_login`（需登仓号）状态与通知路由。
+2. **AtomGit / GitCode 同站安全桥接（`huawei-grow-bridge.js` / `manifest.json`）**：
+   - 升级扩展至 `1.14.3`，在 `manifest.json` 最小化补充 `gitcode.com`、`web-api.gitcode.com`、`atomgit.com`、`web-api.atomgit.com` 权限及桥接匹配。
+   - 在 `huawei-grow-bridge.js` 中增加严格方法级白名单（**显式拦截任何 `/unstar` 请求并返回 HTTP 403**）与 `probeGitCodeSession()`（实现 `localStorage` 验活 → `token/refresh` 续签 → SSO `oauth/token` 换票三层自愈）。
+3. **后台任务编排与并发保护（`huawei-grow-service.js` / `popup.html`）**：
+   - 引入 `ownedBackgroundTabIds` 隔离并发创建的临时后台标签页，避免多任务同时访问 `harmonybp` 时误复用彼此随时关闭的临时页。
+   - 实现 `executeHarmonyStarCaseRepo()`：阶段 A 校验鸿蒙绑定并在已绑定时乐观触发一次核验（今日已手动 Star 可直接达标不浪费 Star）；阶段 B 优先复用用户已开 `gitcode.com`/`atomgit.com` 页，否则依次静默探测双域名，严格核对登录账号与鸿蒙绑定账号一致，随机偏移拉取并二次确认 `starred !== true` 后自然停顿点亮 1 个新仓；阶段 C 触发鸿蒙实践中心核验（含重试），并在 2.5 分钟回查闹钟中对仍为 `pending_sync` 的 Star 任务顺带补发一次核验；同步放行 `huawei-open-page` 跳转 `gitcode.com` / `atomgit.com` 及通知点击直达，更新弹窗文案为 `0/5` 与 `5 项任务`。
+
+### 验收结果
+- 扩充 `tests/huawei-grow.cjs`（新增核心工具函数、GitCode 桥接白名单/禁 unstar/三层续签、以及未绑定/账号不一致/atomgit 回退/跳过已 Star 仓/乐观核验 4 组边界单测）并更新 `tests/popup-ui.cjs`；全部 58 个 JS/CJS 语法检查及 4 套零依赖单元测试全部通过。
+- 通过真实 Chrome CDP（`Extensions.loadUnpacked`）加载本扩展验收：Service Worker 零报错就绪（5 项每日任务、110 积分上限），打开 `popup.html` 切换至「自动签到」验证 5 项任务列表、`1/5` 计数、「需绑仓号」横幅与「去绑定 ↗」按钮、零水平溢出及零运行时异常，截图目视排版整洁无误；同步更新 `README.md`。
+
+
+## 第四十七阶段：扩展内置检查更新与跨平台 Native Messaging 一键热更新（已完成）
+
+### 需求与架构设计
+- 为满足未上架商店、通过文件夹发给朋友加载的扩展实现“首次安装后支持一键热更新”需求，采用 Chrome 官方 **Native Messaging + 固定扩展 ID 公钥 + `chrome.runtime.reload()`** 方案，同时支持 Windows 与 macOS，并在未安装本地助手时自动优雅降级为下载最新版 ZIP 与扩展页引导。
+
+### 实施方案
+1. **固定扩展 ID 与清单权限（`manifest.json`）**：
+   - 生成标准 2048-bit RSA 公钥（SPKI DER Base64）写入 `manifest.json` 的 `key` 字段，使任意机器任意磁盘路径加载均固定获得一致的扩展 ID（`didapcllkbckpgjeogbhnibhkfhaphdp`），彻底省去朋友手动复制粘贴 ID 的步骤；版本升至 `1.15.0`，新增 `nativeMessaging` 权限与 `api.github.com` / `raw.githubusercontent.com` 只读主机权限。
+2. **跨平台零依赖原生更新助手（`updater/`）**：
+   - **Windows 套件**：编写 `updater/host-win.cmd`、`updater/host-win.ps1`（UTF-8 BOM，PowerShell 5.1+ 精确二进制 4 字节 UInt32LE Native Messaging 协议）、`updater/install-win.ps1` 及双击入口 `安装更新助手-Windows.cmd` / `卸载更新助手-Windows.cmd`；安装时免管理员权限写入 `HKCU` 下 Chrome/Edge/Brave/Chromium 四浏览器注册表，并将宿主独立部署至 `%LOCALAPPDATA%\QuietPlayChromeToolsUpdater` 避免覆盖扩展目录时产生文件句柄锁（且支持自更新宿主脚本）。
+   - **macOS 套件**：编写纯系统自带命令（`bash` + `dd`/`od`/`curl`/`unzip`/`rsync` + `/usr/bin/osascript -l JavaScript`，不触发 Xcode CLT 弹窗，严格 LF 换行）的 `updater/host-mac.sh` 与双击入口 `安装更新助手-macOS.command` / `卸载更新助手-macOS.command`。
+   - **纵深安全防护**：宿主硬编码唯一可信仓库 `lynchONE/chromeTools`（仅允许合法 tag 或 `main` 分支），解压前严查 Zip Slip 路径穿越与符号链接，校验 `manifest.json` 及公钥一致，覆盖前完整备份并在异常时回滚，且严格排除 `.git` / `.idea` / `.vscode` / `node_modules`。
+3. **扩展侧更新引擎与弹窗界面（`update-core.js` / `update-service.js` / `popup-update.js` / `background.js` / `popup.html` / `popup.css` / `popup.js`）**：
+   - 实现 GitHub Release 与 `main` 分支 `manifest.json` 双源对比择优、每 24 小时后台静默检测（同版本去重桌面通知）、一键触发本地宿主更新后写入 `justUpdated` 标记并调用 `chrome.runtime.reload()` 热重载。
+   - 在弹窗侧栏底部新增紧凑版本号/更新提示按钮（微调侧栏间距保证底部 `514px ≤ 524px` 零溢出），并在「本站设置」页增加「版本与热更新」入口，点击弹出瑞士极简风格 `#update-dialog` 对话框展示版本号、更新日志、本地助手就绪/注册指引、一键热更新按钮与自动检查开关。
+
+### 验收结果
+- 新建零依赖单元测试 `tests/extension-update.cjs`（覆盖公钥与 ID 一致性、版本比较、双源择优、非法 ref 拦截、服务编排热重载、以及 Windows 真实子进程 Native Messaging 二进制协议 `ping`/非法指令拒绝/恶意 Zip Slip 压缩包拦截/`.git` 保护事务同步实测）；全部 62 个 JS/CJS 语法检查及 5 套单元测试全绿通过。
+- 通过真实 Chrome CDP（`Extensions.loadUnpacked`）实测确认 Chrome 分配扩展 ID 精确等于 `didapcllkbckpgjeogbhnibhkfhaphdp`，侧栏底部 `514px ≤ 524px`、首页 `524px` 零溢出，两种更新对话框态（助手已就绪 / 未注册指引）截图目视排版工整、全程零运行时异常；同步更新 `README.md`。
+
+
+## 第四十八阶段：建立跨 AI 通用版本递增规则与 Git `pre-commit` 自动兜底（已完成）
+
+### 需求背景
+- 接入热更新能力后，用户端依赖 `manifest.json` 的 `version` 判断是否有新版本；需要确保无论使用哪种 AI 编程工具修改扩展代码，都能稳定递增版本号，且即使 AI 遗漏也有自动兜底。
+
+### 实施方案与验证
+1. **跨 AI 通用规则文件（单一真源）**：
+   - 在仓库根目录新建 `AGENTS.md`（覆盖 Antigravity、Codex、Windsurf、Cline 等通用标准），并配套 `CLAUDE.md`（`@AGENTS.md` 指针）、`.cursor/rules/version-bump.mdc`（`alwaysApply: true`）与 `.github/copilot-instructions.md`，明确约定：修改扩展运行期文件必须递增 `manifest.json` 的 `version`、仅改文档/测试豁免、严禁修改固定公钥 `key`、以及中文文案与文档更新规范。
+2. **版本递增脚本与 Git 钩子自动兜底（`scripts/bump-version.cjs` / `.githooks/pre-commit`）**：
+   - 实现零外部依赖脚本 `scripts/bump-version.cjs`，支持 `patch` / `minor` / `major` / 显式版本号原地保格式替换并同步 `popup.html` 占位版本；
+   - 实现 `--auto-staged` 模式并接入 `.githooks/pre-commit`（已在当前仓库执行 `git config core.hooksPath .githooks` 启用）：提交时若暂存区含扩展运行期文件且版本未高于 `HEAD`，自动将补丁位 `+1` 并暂存；若已手动升版、仅修改文档/测试或设置 `SKIP_VERSION_BUMP=1` 则静默放行，不重复递增。
+3. **回归验证与文档同步**：
+   - 在 `tests/extension-update.cjs` 中扩充 `runVersionBumpAndHookTests()`，在隔离临时 Git 仓库中完成 4 组真实 `git commit` 端到端实测（纯文档提交、漏升版自动 `1.15.0 -> 1.15.1` 并同步 `popup.html` 与保护 `key`、已手动升 `minor` 不重复加、`SKIP_VERSION_BUMP=1` 跳过）全部通过；同步更新 `README.md`。

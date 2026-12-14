@@ -1,4 +1,4 @@
-/* 网页中英文地址表单自动检测、级联填表、一键撤销与页内瑞士极简轻浮条 */
+/* 网页中英文地址表单自动检测、级联填表、一键撤销与页内晴空轻浮条 */
 (() => {
   if (typeof addressCore === "undefined") return;
   if (!/^https?:$/.test(location.protocol)) return;
@@ -568,7 +568,7 @@
     return { ok: true, restored };
   }
 
-  /* ===== 顶层页内瑞士极简轻浮条（Shadow DOM 完全隔离） ===== */
+  /* ===== 顶层页内晴空轻浮条（Shadow DOM 完全隔离） ===== */
   const BAR_STYLE = `
     :host {
       all: initial;
@@ -583,17 +583,17 @@
     [hidden] { display: none !important; }
     .card {
       --bg: #ffffff;
-      --bg-subtle: #f4f4f1;
-      --bg-hover: #ecebe7;
-      --ink: #18181b;
-      --ink-2: #3f3f46;
-      --muted: #71717a;
-      --line: #e6e5e0;
-      --line-strong: #d4d3cc;
-      --primary: #18181b;
-      --primary-hover: #27272a;
+      --bg-subtle: #f4f7fc;
+      --bg-hover: #eaf1fc;
+      --ink: #17243f;
+      --ink-2: #425470;
+      --muted: #5e708b;
+      --line: #e0e7f2;
+      --line-strong: #c6d3e5;
+      --primary: #2462df;
+      --primary-hover: #184fc6;
       --primary-fg: #ffffff;
-      --accent: #2563eb;
+      --accent: #2969ed;
       --accent-soft: rgb(37 99 235 / 0.1);
       --accent-border: rgb(37 99 235 / 0.28);
       --ok: #15803d;
@@ -615,18 +615,18 @@
     }
     @media (prefers-color-scheme: dark) {
       .card[data-appearance="auto"] {
-        --bg: #1a1a1e;
-        --bg-subtle: #232329;
-        --bg-hover: #2b2b33;
-        --ink: #f4f4f5;
-        --ink-2: #d4d4d8;
-        --muted: #94949e;
+        --bg: #1d2534;
+        --bg-subtle: #242e40;
+        --bg-hover: #2b3750;
+        --ink: #eef3ff;
+        --ink-2: #d0dcf2;
+        --muted: #adbed7;
         --line: rgb(255 255 255 / 0.1);
         --line-strong: rgb(255 255 255 / 0.2);
-        --primary: #f4f4f5;
-        --primary-hover: #ffffff;
-        --primary-fg: #101012;
-        --accent: #60a5fa;
+        --primary: #316be2;
+        --primary-hover: #3b76ed;
+        --primary-fg: #ffffff;
+        --accent: #90b9ff;
         --accent-soft: rgb(96 165 250 / 0.16);
         --accent-border: rgb(96 165 250 / 0.36);
         --ok: #4ade80;
@@ -635,18 +635,18 @@
       }
     }
     .card[data-appearance="dark"] {
-      --bg: #1a1a1e;
-      --bg-subtle: #232329;
-      --bg-hover: #2b2b33;
-      --ink: #f4f4f5;
-      --ink-2: #d4d4d8;
-      --muted: #94949e;
+      --bg: #1d2534;
+      --bg-subtle: #242e40;
+      --bg-hover: #2b3750;
+      --ink: #eef3ff;
+      --ink-2: #d0dcf2;
+      --muted: #adbed7;
       --line: rgb(255 255 255 / 0.1);
       --line-strong: rgb(255 255 255 / 0.2);
-      --primary: #f4f4f5;
-      --primary-hover: #ffffff;
-      --primary-fg: #101012;
-      --accent: #60a5fa;
+      --primary: #316be2;
+      --primary-hover: #3b76ed;
+      --primary-fg: #ffffff;
+      --accent: #90b9ff;
       --accent-soft: rgb(96 165 250 / 0.16);
       --accent-border: rgb(96 165 250 / 0.36);
       --ok: #4ade80;

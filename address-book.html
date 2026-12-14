@@ -112,10 +112,10 @@
             <button type="button" class="text-link" id="sample-en-btn">填入英文示例</button>
           </div>
         </div>
-        <textarea id="parse-input" class="parse-textarea" rows="3" placeholder="直接粘贴整段中文或英文地址，例如：&#10;张三 13800138000 北京市朝阳区建国路88号院1号楼101室 100022&#10;或 John Doe, 123 Main St Apt 4B, San Francisco, CA 94105, United States"></textarea>
+        <textarea id="parse-input" aria-label="粘贴整段地址" class="parse-textarea" rows="3" placeholder="直接粘贴整段中文或英文地址，例如：&#10;张三 13800138000 北京市朝阳区建国路88号院1号楼101室 100022&#10;或 John Doe, 123 Main St Apt 4B, San Francisco, CA 94105, United States"></textarea>
         <div class="parse-actions">
           <span id="parse-status" class="parse-status" role="status">支持带标签或纯文本，自动识别姓名、电话、邮箱、省州、城市、街道与邮编</span>
-          <button id="parse-apply-btn" type="button" class="btn btn-primary btn-sm">智能拆分填入下方</button>
+          <button id="parse-apply-btn" title="智能拆分（Ctrl + Enter）" aria-keyshortcuts="Control+Enter Meta+Enter" type="button" class="btn btn-primary btn-sm">智能拆分填入下方</button>
         </div>
       </div>
 
@@ -268,7 +268,7 @@
           <div class="save-actions">
             <button id="duplicate-profile-btn" type="button" class="btn btn-secondary">复制一份</button>
             <button id="delete-profile-btn" type="button" class="btn btn-danger-ghost">删除档案</button>
-            <button id="save-profile-btn" type="submit" class="btn btn-primary">保存地址档案</button>
+            <button id="save-profile-btn" title="保存地址档案（Ctrl + S）" aria-keyshortcuts="Control+s Meta+s" type="submit" class="btn btn-primary">保存地址档案</button>
           </div>
         </footer>
       </form>

@@ -18,12 +18,12 @@
       --line-strong: #cfc7b8;
       --surface: #fdfbf7;
       --hover: #ede8dc;
-      --primary: #292520;
-      --primary-fg: #fdfbf7;
-      --accent: #2563eb;
+      --primary: #2462df;
+      --primary-fg: #ffffff;
+      --accent: #2969ed;
       --accent-soft: rgb(37 99 235 / 0.09);
       --accent-border: rgb(37 99 235 / 0.28);
-      --switch-on: #292520;
+      --switch-on: #2462df;
       --switch-off: #d5cec0;
       --header-bg: rgb(253 251 247 / 0.88);
       --shadow: 0 14px 36px rgb(28 25 23 / 0.12), 0 2px 6px rgb(28 25 23 / 0.05);
@@ -34,36 +34,36 @@
       color-scheme: light;
     }
     dialog[data-theme=night] {
-      --paper: #101012;
+      --paper: #141823;
       --ink: #e4e4e7;
-      --muted: #94949e;
+      --muted: #adbed7;
       --line: rgb(255 255 255 / 0.09);
       --line-strong: rgb(255 255 255 / 0.17);
-      --surface: #18181c;
-      --hover: #23232a;
-      --primary: #f4f4f5;
-      --primary-fg: #101012;
-      --accent: #60a5fa;
+      --surface: #1d2534;
+      --hover: #2b3750;
+      --primary: #316be2;
+      --primary-fg: #ffffff;
+      --accent: #90b9ff;
       --accent-soft: rgb(96 165 250 / 0.14);
       --accent-border: rgb(96 165 250 / 0.34);
-      --switch-on: #3b82f6;
-      --switch-off: #34343c;
+      --switch-on: #447ef1;
+      --switch-off: #56647b;
       --header-bg: rgb(24 24 28 / 0.88);
       --shadow: 0 18px 44px rgb(0 0 0 / 0.58);
       color-scheme: dark;
     }
     dialog[data-theme=white] {
-      --paper: #f7f7f5;
+      --paper: #f5f7fc;
       --surface: #ffffff;
-      --ink: #18181b;
-      --muted: #71717a;
-      --line: #e6e5e0;
-      --line-strong: #d4d3cc;
-      --hover: #ecebe7;
-      --primary: #18181b;
+      --ink: #17243f;
+      --muted: #5e708b;
+      --line: #e0e7f2;
+      --line-strong: #c6d3e5;
+      --hover: #eaf1fc;
+      --primary: #2462df;
       --primary-fg: #ffffff;
-      --switch-on: #18181b;
-      --switch-off: #d4d3ce;
+      --switch-on: #2462df;
+      --switch-off: #bac8de;
       --header-bg: rgb(255 255 255 / 0.88);
     }
     dialog[data-theme=green] {

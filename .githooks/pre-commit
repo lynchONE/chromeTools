@@ -1,0 +1,13 @@
+#!/bin/sh
+# 本仓库 pre-commit 钩子：提交扩展代码时若忘记递增 manifest.json 版本号，自动将补丁位 +1 并同步暂存
+set -e
+
+if [ "${SKIP_VERSION_BUMP:-0}" = "1" ]; then
+  exit 0
+fi
+
+if command -v node >/dev/null 2>&1; then
+  node scripts/bump-version.cjs --auto-staged
+else
+  echo "[版本兜底] 未检测到 Node.js，请手动确认 manifest.json 中的 version 已递增。" >&2
+fi

@@ -15,7 +15,13 @@ function switchTab(name) {
   for (const pane of document.querySelectorAll(".pane[data-pane]")) {
     pane.hidden = pane.dataset.pane !== name;
   }
+  const selected = document.querySelector(".nav-item[aria-selected='true']");
+  document.querySelector("#detail-bar").hidden = name === "home";
+  document.querySelector("#detail-site").hidden = !["video", "address", "purify"].includes(name);
+  document.querySelector("#checkin-project-count").hidden = name !== "checkin";
+  document.querySelector("#detail-title").textContent = selected.querySelector(".nav-label").textContent;
   document.querySelector(".panes").scrollTop = 0;
+  if (document.activeElement.closest("[hidden]")) selected.focus();
   try { localStorage.setItem(popupTabKey, name); } catch { /* 忽略 */ }
   document.dispatchEvent(new CustomEvent("quiet-play:tab-change", { detail: name }));
 }
@@ -37,6 +43,8 @@ function setupTabs() {
   const tabs = [...document.querySelectorAll(".nav-item[data-tab]")];
   tabs.forEach((tab, index) => {
     const label = tab.querySelector(".nav-label")?.textContent || "";
+    tab.id = "tab-" + tab.dataset.tab;
+    document.getElementById(tab.getAttribute("aria-controls")).setAttribute("aria-labelledby", tab.id);
     tab.title = `${label}（快捷键 ${index + 1}）`;
     tab.setAttribute("aria-keyshortcuts", String(index + 1));
     tab.addEventListener("click", () => switchTab(tab.dataset.tab));
@@ -57,18 +65,99 @@ function setupTabs() {
 
   /* 数字键 1–8 直接切换分页（输入框内不拦截） */
   document.addEventListener("keydown", event => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (document.querySelector("dialog[open]") || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     if (event.target.closest?.("input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, [contenteditable]")) return;
     const index = Number(event.key) - 1;
     if (!Number.isInteger(index) || index < 0 || index >= tabs.length) return;
     event.preventDefault();
     switchTab(tabs[index].dataset.tab);
+    tabs[index].focus();
   });
 
   let saved = "home";
   try { saved = localStorage.getItem(popupTabKey) || "home"; } catch { /* 忽略 */ }
   if (saved === "huawei") saved = "checkin";
   switchTab(saved);
+  setupShortcuts();
+}
+
+/* 保持原有按钮实例，重新排列时保留动态状态与事件。 */
+function setupShortcuts() {
+  const key = "quiet-play:popup-shortcuts";
+  const grid = document.querySelector(".tiles");
+  const extra = document.querySelector(".quick-bar-stack");
+  const editor = document.querySelector("#shortcut-editor");
+  const options = document.querySelector("#shortcut-options");
+  const save = document.querySelector("#save-shortcuts");
+  const count = document.querySelector("#shortcut-count");
+  const limit = 6;
+  const tools = new Map();
+  for (const el of [...grid.children, ...extra.children]) {
+    const id = el.dataset.action || el.dataset.tool;
+    const label = el.querySelector(".tile-name, b").firstChild.textContent.trim();
+    if (el.dataset.action) el.title = el.querySelector(".tile-hint").textContent;
+    tools.set(id, el);
+    const option = document.createElement("button");
+    option.type = "button";
+    option.dataset.tool = id;
+    option.append(el.querySelector(".tile-icon").cloneNode(true), label);
+    option.addEventListener("click", () => {
+      if (draft.includes(id)) draft = draft.filter(item => item !== id);
+      else if (draft.length < limit) draft.push(id);
+      else {
+        count.textContent = "先取消一项再添加";
+        return;
+      }
+      update();
+    });
+    options.append(option);
+  }
+  const ids = [...tools.keys()];
+  const defaults = ids.slice(0, limit);
+  let order = defaults;
+  let draft = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved) && saved.length === limit && new Set(saved).size === limit && saved.every(id => tools.has(id))) {
+      order = saved;
+    }
+  } catch { /* 使用默认顺序 */ }
+
+  function arrange() {
+    grid.append(...order.map(id => tools.get(id)));
+    extra.append(...ids.filter(id => !order.includes(id)).map(id => tools.get(id)));
+  }
+  function update() {
+    for (const option of options.children) {
+      const index = draft.indexOf(option.dataset.tool);
+      option.setAttribute("aria-pressed", String(index >= 0));
+      option.dataset.position = index < 0 ? "" : String(index + 1);
+    }
+    save.disabled = draft.length !== limit;
+    count.textContent = "已选 " + draft.length + " / " + limit;
+  }
+  document.querySelector("#edit-shortcuts").addEventListener("click", () => {
+    draft = [...order];
+    update();
+    editor.showModal();
+  });
+  document.querySelector("#reset-shortcuts").addEventListener("click", () => {
+    draft = [...defaults];
+    update();
+  });
+  document.querySelector("#cancel-shortcuts").addEventListener("click", () => editor.close());
+  save.addEventListener("click", () => {
+    try {
+      localStorage.setItem(key, JSON.stringify(draft));
+    } catch {
+      count.textContent = "保存失败，请重试";
+      return;
+    }
+    order = draft;
+    arrange();
+    editor.close();
+  });
+  arrange();
 }
 
 /* ---------- 概览：本站开关直切代理 ---------- */
@@ -157,12 +246,13 @@ async function setupReaderPrefs() {
   function save(patch) {
     all = { ...all, [mode]: { ...current(), ...patch } };
     render();
-    const snapshot = all;
+    const savedMode = mode;
+    const snapshot = all[savedMode];
     saveQueue = saveQueue.then(async () => {
       try {
         const latest = await chrome.storage.local.get(readerSettingsKey);
-        await chrome.storage.local.set({ [readerSettingsKey]: { ...(latest[readerSettingsKey] || {}), [mode]: snapshot[mode] } });
-        flash("已保存", "ok");
+        await chrome.storage.local.set({ [readerSettingsKey]: { ...(latest[readerSettingsKey] || {}), [savedMode]: snapshot } });
+        if (mode === savedMode) flash("已保存", "ok");
       } catch {
         flash("保存失败，请重试", "error");
       }
@@ -287,7 +377,9 @@ async function setupCoinSettings(onRefreshed) {
     }
     root.querySelector('[data-coin="checkTime"]').disabled = !settings.enabled;
     nextEl.textContent = describeCoinSchedule(settings, nextAlarmTime, lastData);
-    if (lastData?.lastError) statusEl.textContent = "上次检查失败：" + lastData.lastError;
+    if (lastData?.lastError) statusEl.textContent = /Failed to fetch|NetworkError/i.test(lastData.lastError)
+      ? "无法连接央行网站，请检查网络后点「立即检查」。"
+      : "上次检查失败：" + lastData.lastError;
   }
 
   const state = await chrome.runtime.sendMessage({ type: "quiet-play:coins-get-state" }).catch(() => null);

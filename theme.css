@@ -1,4 +1,4 @@
-/* 原页播放 · 瑞士极简全局设计令牌与通用控件规范 */
+/* 原页播放 · 晴空侧栏 · 全局色板和控件 */
 
 :root {
   color-scheme: light dark;
@@ -6,37 +6,42 @@
   --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, SimSun, serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* 浅色模式（暖白纸感 · 瑞士极简） */
-  --bg: #f7f7f5;
-  --bg-sidebar: #f0efeb;
+  /* 浅色模式 */
+  --bg: #f5f7fc;
+  --bg-sidebar: #f5f7fc;
   --surface: #ffffff;
-  --surface-subtle: #f4f4f1;
-  --surface-hover: #ecebe7;
-  --canvas-bg: #eeede9;
+  --surface-subtle: #f4f7fc;
+  --surface-hover: #eaf1fc;
+  --canvas-bg: #e8eff9;
   --topbar-bg: rgb(255 255 255 / 0.86);
 
-  --ink: #18181b;
-  --ink-secondary: #3f3f46;
-  --muted: #71717a;
-  --muted-soft: #a1a1aa;
+  --ink: #17243f;
+  --ink-secondary: #425470;
+  --muted: #5e708b;
+  --muted-soft: #6b7890;
 
-  --line: #e6e5e0;
-  --line-strong: #d4d3cc;
+  --line: #e0e7f2;
+  --line-strong: #c6d3e5;
 
-  /* 主操作按钮：克制石墨黑 */
-  --primary: #18181b;
-  --primary-hover: #27272a;
+  /* 主要操作 */
+  --primary: #2462df;
+  --primary-hover: #184fc6;
   --primary-fg: #ffffff;
 
-  /* 焦点与链接强调：瑞士钴蓝 */
-  --accent: #2563eb;
-  --accent-strong: #1d4ed8;
-  --accent-soft: rgb(37 99 235 / 0.09);
-  --accent-border: rgb(37 99 235 / 0.28);
+  /* 焦点与链接 */
+  --accent: #2969ed;
+  --accent-strong: #205bcf;
+  --accent-soft: #e6efff;
+  --accent-border: #acc7fa;
+
+  --sky-start: #eff6ff;
+  --sky-end: #d7e7ff;
+  --sky-base: #fff;
+  --sky-glass: rgb(255 255 255 / 0.88);
 
   /* 状态色 */
-  --switch-on: #18181b;
-  --switch-off: #d4d3ce;
+  --switch-on: #2969ed;
+  --switch-off: #bac8de;
   --switch-knob: #ffffff;
 
   --success: #15803d;
@@ -54,13 +59,13 @@
   /* 圆角与阴影 */
   --radius-xs: 6px;
   --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 
-  --shadow-xs: 0 1px 2px rgb(24 24 27 / 0.04);
-  --shadow-sm: 0 1px 2px rgb(24 24 27 / 0.04), 0 4px 12px rgb(24 24 27 / 0.03);
-  --shadow-md: 0 8px 24px rgb(24 24 27 / 0.08), 0 1px 3px rgb(24 24 27 / 0.04);
-  --shadow-float: 0 14px 36px rgb(24 24 27 / 0.12), 0 2px 6px rgb(24 24 27 / 0.05);
+  --shadow-xs: 0 1px 2px rgb(26 55 107 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(26 55 107 / 0.04), 0 4px 12px rgb(26 55 107 / 0.03);
+  --shadow-md: 0 8px 24px rgb(26 55 107 / 0.08), 0 1px 3px rgb(26 55 107 / 0.04);
+  --shadow-float: 0 14px 36px rgb(26 55 107 / 0.12), 0 2px 6px rgb(26 55 107 / 0.05);
 }
 
 :root[data-appearance="light"] {
@@ -70,33 +75,37 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-appearance="light"]) {
     color-scheme: dark;
-    --bg: #101012;
-    --bg-sidebar: #151518;
-    --surface: #1a1a1e;
-    --surface-subtle: #212126;
-    --surface-hover: #28282f;
-    --canvas-bg: #141417;
-    --topbar-bg: rgb(22 22 26 / 0.88);
+    --sky-start: #22334e;
+    --sky-end: #2a4776;
+    --sky-base: #191e29;
+    --sky-glass: rgb(27 39 58 / 0.92);
+    --bg: #141823;
+    --bg-sidebar: #141823;
+    --surface: #1d2534;
+    --surface-subtle: #242e40;
+    --surface-hover: #2b3750;
+    --canvas-bg: #101521;
+    --topbar-bg: rgb(25 30 41 / 0.94);
 
-    --ink: #f4f4f5;
-    --ink-secondary: #d4d4d8;
-    --muted: #94949e;
-    --muted-soft: #686872;
+    --ink: #eef3ff;
+    --ink-secondary: #d0dcf2;
+    --muted: #adbed7;
+    --muted-soft: #96aac7;
 
-    --line: rgb(255 255 255 / 0.09);
-    --line-strong: rgb(255 255 255 / 0.17);
+    --line: #323e55;
+    --line-strong: #4b5c76;
 
-    --primary: #f4f4f5;
-    --primary-hover: #ffffff;
-    --primary-fg: #101012;
+    --primary: #316be2;
+    --primary-hover: #3b76ed;
+    --primary-fg: #ffffff;
 
-    --accent: #60a5fa;
-    --accent-strong: #93c5fd;
-    --accent-soft: rgb(96 165 250 / 0.14);
-    --accent-border: rgb(96 165 250 / 0.34);
+    --accent: #90b9ff;
+    --accent-strong: #a9caff;
+    --accent-soft: #243c63;
+    --accent-border: #4266a1;
 
-    --switch-on: #3b82f6;
-    --switch-off: #34343c;
+    --switch-on: #447ef1;
+    --switch-off: #56647b;
     --switch-knob: #ffffff;
 
     --success: #4ade80;
@@ -120,33 +129,37 @@
 
 :root[data-appearance="dark"] {
   color-scheme: dark;
-  --bg: #101012;
-  --bg-sidebar: #151518;
-  --surface: #1a1a1e;
-  --surface-subtle: #212126;
-  --surface-hover: #28282f;
-  --canvas-bg: #141417;
-  --topbar-bg: rgb(22 22 26 / 0.88);
+  --sky-start: #22334e;
+  --sky-end: #2a4776;
+  --sky-base: #191e29;
+  --sky-glass: rgb(27 39 58 / 0.92);
+  --bg: #141823;
+  --bg-sidebar: #141823;
+  --surface: #1d2534;
+  --surface-subtle: #242e40;
+  --surface-hover: #2b3750;
+  --canvas-bg: #101521;
+  --topbar-bg: rgb(25 30 41 / 0.94);
 
-  --ink: #f4f4f5;
-  --ink-secondary: #d4d4d8;
-  --muted: #94949e;
-  --muted-soft: #686872;
+  --ink: #eef3ff;
+  --ink-secondary: #d0dcf2;
+  --muted: #adbed7;
+  --muted-soft: #96aac7;
 
-  --line: rgb(255 255 255 / 0.09);
-  --line-strong: rgb(255 255 255 / 0.17);
+  --line: #323e55;
+  --line-strong: #4b5c76;
 
-  --primary: #f4f4f5;
-  --primary-hover: #ffffff;
-  --primary-fg: #101012;
+  --primary: #316be2;
+  --primary-hover: #3b76ed;
+  --primary-fg: #ffffff;
 
-  --accent: #60a5fa;
-  --accent-strong: #93c5fd;
-  --accent-soft: rgb(96 165 250 / 0.14);
-  --accent-border: rgb(96 165 250 / 0.34);
+  --accent: #90b9ff;
+  --accent-strong: #a9caff;
+  --accent-soft: #243c63;
+  --accent-border: #4266a1;
 
-  --switch-on: #3b82f6;
-  --switch-off: #34343c;
+  --switch-on: #447ef1;
+  --switch-off: #56647b;
   --switch-knob: #ffffff;
 
   --success: #4ade80;
@@ -352,3 +365,21 @@ input[type="range"]:active::-webkit-slider-thumb {
     animation: none !important;
   }
 }
+
+/* 扩展独立页面共用的工具栏 */
+body > header:is(.topbar, :has(.heading)) {
+  background: linear-gradient(112deg, var(--sky-start), var(--sky-end));
+  border-bottom-color: var(--accent-border);
+}
+body > header :is(.brand-mark, .heading img) {
+  border-radius: 9px;
+  box-shadow: 0 3px 8px rgb(38 97 202 / 0.18);
+}
+body > header .appearance-toggle {
+  background: var(--sky-glass);
+  color: var(--ink-secondary);
+}
+body > header .appearance-toggle:hover { color: var(--accent-strong); }
+body > .toast { max-width: calc(100% - 32px); white-space: normal; overflow-wrap: anywhere; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); }
+:focus-visible { scroll-margin-block: 12px; }

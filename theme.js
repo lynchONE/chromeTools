@@ -9,7 +9,7 @@
     dark: "当前外观：深色模式（点击切换为跟随系统）"
   };
   const ICONS = {
-    auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" stroke="none"/></svg>',
+    auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg>',
     light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/></svg>',
     dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 14.4A8.5 8.5 0 1 1 9.6 3.8a6.8 6.8 0 0 0 10.6 10.6Z"/></svg>'
   };
@@ -24,9 +24,10 @@
   function renderButtons() {
     for (const btn of buttons) {
       const compact = btn.dataset.appearanceCompact === "true";
+      const label = btn.classList.contains("sidebar-appearance") ? ["跟随系统", "浅色模式", "深色模式"][VALID.indexOf(current)] : LABELS[current];
       btn.innerHTML = compact
         ? ICONS[current]
-        : `${ICONS[current]}<span>${LABELS[current]}</span>`;
+        : `${ICONS[current]}<span>${label}</span>`;
       btn.title = TITLES[current];
       btn.setAttribute("aria-label", TITLES[current]);
     }

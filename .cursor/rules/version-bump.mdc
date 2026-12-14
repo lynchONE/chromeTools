@@ -1,0 +1,10 @@
+---
+description: 每次修改 Chrome 扩展代码后自动递增 manifest.json 版本号并遵守项目协作规范
+alwaysApply: true
+---
+
+请严格遵守仓库根目录 `AGENTS.md` 中的全部规范，特别是：
+1. 凡修改了扩展运行期文件（根目录 `*.js`、`*.css`、`*.html`、`manifest.json`、`icons/*`、`updater/*`），完成改动前必须递增 `manifest.json` 的 `version`（推荐执行 `node scripts/bump-version.cjs patch` 或 `minor`）。
+2. 若本次仅修改了文档、测试或规则脚本（`README.md`、`doc/*`、`tests/*`、`AGENTS.md`、`scripts/*` 等），则无需递增版本号。
+3. 严禁删除或修改 `manifest.json` 中的固定公钥 `key` 字段。
+4. 面向用户的界面文案、报错提示、文档更新均使用中文，并在完成后同步更新 `README.md` 与 `doc/progress.md`。

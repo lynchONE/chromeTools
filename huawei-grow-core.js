@@ -24,8 +24,14 @@
   const AIDEVBP_BASE = "https://aidevbp.developer.huaweicloud.com";
   const AGENT_BASE = "https://hands-on-agent.developer.huaweicloud.com";
   const DEVSPACE_TRIAL_URL = "https://devstation.developer.huaweicloud.com/aidevspace?utm_source=officeagent";
+  const GITCODE_BASE = "https://gitcode.com";
+  const GITCODE_WEB_API_BASE = "https://web-api.gitcode.com";
+  const GITCODE_LOGIN_URL = "https://gitcode.com/login";
+  const ATOMGIT_BASE = "https://atomgit.com";
+  const ATOMGIT_WEB_API_BASE = "https://web-api.atomgit.com";
+  const DEFAULT_HARMONY_STAR_ORG = "harmony-practice-center";
 
-  /* 4 项可自动化每日积分任务（已按需求排除需第三方代码仓点 Star 的任务，合计 80 积分/天） */
+  /* 5 项可自动化每日积分任务（合计 110 积分/天） */
   const DAILY_TASK_DEFS = Object.freeze([
     Object.freeze({
       tag: "daily_login",
@@ -46,6 +52,16 @@
       modeLabel: "后台随机浏览",
       url: `${HARMONY_BASE}/#practice-tasks`,
       description: "在鸿蒙开发实践中心自然浏览任意案例超过 30 秒"
+    }),
+    Object.freeze({
+      tag: "hm_star_case_repo",
+      title: "Star一个鸿蒙案例代码仓",
+      shortTitle: "Star 鸿蒙案例仓",
+      points: 30,
+      mode: "hybrid",
+      modeLabel: "自动 Star 核验",
+      url: `${HARMONY_BASE}/#practice-tasks`,
+      description: "复用浏览器 AtomGit（GitCode）会话自动 Star 1 个未点过的鸿蒙案例仓并完成核验（不取消 Star）"
     }),
     Object.freeze({
       tag: "ai_native_daily_case",
@@ -84,7 +100,7 @@
       loginUrl: GROW_LOGIN_URL,
       maxDailyPoints: DAILY_TASK_DEFS.reduce((sum, item) => sum + item.points, 0),
       unitLabel: "积分",
-      description: "每日签到、浏览鸿蒙案例、体验 AI 云原生实践与免费版 AI DevSpace"
+      description: "每日签到、浏览与 Star 鸿蒙案例仓、体验 AI 云原生实践与免费版 AI DevSpace"
     })
   ]);
 
@@ -97,6 +113,7 @@
     tasks: Object.freeze({
       daily_login: true,
       hm_daily_case_view: true,
+      hm_star_case_repo: true,
       ai_native_daily_case: true,
       ai_devspace_try: true
     })
@@ -239,7 +256,8 @@
       },
       recentCaseIds: {
         harmony: [],
-        aidevbp: []
+        aidevbp: [],
+        gitcodeStarred: []
       },
       history: []
     };
@@ -321,7 +339,10 @@
       },
       recentCaseIds: {
         harmony: Array.isArray(rawRecent.harmony) ? rawRecent.harmony.filter(x => typeof x === "string").slice(-12) : [],
-        aidevbp: Array.isArray(rawRecent.aidevbp) ? rawRecent.aidevbp.filter(x => typeof x === "string").slice(-12) : []
+        aidevbp: Array.isArray(rawRecent.aidevbp) ? rawRecent.aidevbp.filter(x => typeof x === "string").slice(-12) : [],
+        gitcodeStarred: Array.isArray(rawRecent.gitcodeStarred)
+          ? [...new Set(rawRecent.gitcodeStarred.map(x => normalizeGitCodeRepoPath(x)).filter(Boolean).map(x => x.toLowerCase()))].slice(-200)
+          : []
       },
       history: Array.isArray(raw.history) ? raw.history.slice(-14) : []
     };
@@ -425,7 +446,7 @@
     };
   }
 
-  /* 将成长中心 POST /user/tasks 返回的记录合并到本地 4 项核心每日任务状态中 */
+  /* 将成长中心 POST /user/tasks 返回的记录合并到本地 5 项核心每日任务状态中 */
   function mergeGrowTasks(prevTasks, records, nowMs, today) {
     const currentMs = Number.isFinite(nowMs) ? nowMs : Date.now();
     const currentDay = today || todayYmd(new Date(currentMs));
@@ -527,8 +548,157 @@
     return { item: chosen, nextRecentIds };
   }
 
+  /* 规范化 AtomGit / GitCode 仓库地址或路径，统一输出 owner/repo（保留原始大小写） */
+  function normalizeGitCodeRepoPath(raw) {
+    if (typeof raw !== "string") return "";
+    let text = raw.trim();
+    if (!text) return "";
+    if (/^https?:\/\//i.test(text)) {
+      try {
+        const u = new URL(text);
+        if (!/(^|\.)(gitcode|atomgit)\.(com|net)$/i.test(u.hostname)) return "";
+        text = u.pathname;
+      } catch {
+        return "";
+      }
+    }
+    text = text.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
+    const parts = text.split("/").filter(Boolean);
+    if (parts.length < 2) return "";
+    // 兼容含 /blob/... 或 /tree/... 的链接，仅保留前两段 owner/repo
+    const owner = parts[0].trim();
+    const repo = parts[1].trim();
+    if (!owner || !repo) return "";
+    return `${owner}/${repo}`;
+  }
+
+  /* 从 AtomGit / GitCode 的 userInfo 响应中安全提取登录账号名 */
+  function extractGitCodeUsername(raw) {
+    if (!raw || typeof raw !== "object") return "";
+    const obj = raw.data && typeof raw.data === "object" && !Array.isArray(raw.data) ? raw.data : raw;
+    for (const key of ["username", "atomgit_username", "login", "user_name"]) {
+      const val = obj[key];
+      if (typeof val === "string" && val.trim()) return val.trim();
+    }
+    return "";
+  }
+
+  /* 筛选尚未 Star 的候选鸿蒙案例仓（过滤已归档、服务端已标 starred 与本地已记录项，并同步归集已 Star 集合） */
+  function pickNextUnstarredRepos(candidates, starredPaths) {
+    const knownStarred = new Set(
+      (Array.isArray(starredPaths) ? starredPaths : [])
+        .map(p => normalizeGitCodeRepoPath(p).toLowerCase())
+        .filter(Boolean)
+    );
+    const seen = new Set();
+    const unstarred = [];
+    const list = Array.isArray(candidates) ? candidates : [];
+
+    for (const entry of list) {
+      if (!entry) continue;
+      let pathWithNs = "";
+      let id = null;
+      let name = "";
+      let webUrl = "";
+      let starred = null;
+      let archived = false;
+
+      if (typeof entry === "string") {
+        pathWithNs = normalizeGitCodeRepoPath(entry);
+      } else if (typeof entry === "object") {
+        pathWithNs = normalizeGitCodeRepoPath(
+          entry.path_with_namespace || entry.full_path || entry.repoPath || entry.publicRepo || entry.web_url || ""
+        );
+        if (!pathWithNs && entry.owner && entry.path) {
+          pathWithNs = normalizeGitCodeRepoPath(`${entry.owner}/${entry.path}`);
+        }
+        if (entry.id !== undefined && entry.id !== null && String(entry.id).trim() !== "") {
+          id = entry.id;
+        }
+        name = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : "";
+        webUrl = typeof entry.web_url === "string" ? entry.web_url.trim() : "";
+        if (typeof entry.starred === "boolean") starred = entry.starred;
+        archived = Boolean(entry.archived);
+      }
+
+      if (!pathWithNs) continue;
+      const key = pathWithNs.toLowerCase();
+      if (starred === true) {
+        knownStarred.add(key);
+        continue;
+      }
+      if (archived || knownStarred.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      const repoShort = pathWithNs.split("/")[1] || pathWithNs;
+      unstarred.push({
+        id,
+        pathWithNamespace: pathWithNs,
+        key,
+        name: name || repoShort,
+        webUrl: webUrl || `${GITCODE_BASE}/${pathWithNs}`,
+        starred
+      });
+    }
+
+    return {
+      candidates: unstarred,
+      knownStarred: [...knownStarred].slice(-200)
+    };
+  }
+
+  /* 将鸿蒙实践中心 gitcode-star 核验错误码映射为清晰中文提示 */
+  function translateHarmonyStarError(codeOrMessage) {
+    const raw = String(codeOrMessage || "").trim();
+    if (raw === "not_bound" || /未绑定|先绑定/.test(raw)) {
+      return {
+        status: "need_bind",
+        detail: "尚未在鸿蒙实践中心绑定 AtomGit（GitCode）账号，请先完成授权绑定。",
+        actionUrl: `${HARMONY_BASE}/#practice-tasks`,
+        actionLabel: "去绑定"
+      };
+    }
+    if (raw === "gitcode_not_configured" || raw === "oauth_not_configured") {
+      return {
+        status: "error",
+        detail: "鸿蒙实践中心 GitCode 核验功能正在配置中，请稍后再试。",
+        actionUrl: `${HARMONY_BASE}/#practice-tasks`,
+        actionLabel: "查看任务"
+      };
+    }
+    if (raw === "gitcode_user_not_found") {
+      return {
+        status: "need_bind",
+        detail: "鸿蒙实践中心未找到已绑定的 GitCode 账号，请重新绑定。",
+        actionUrl: `${HARMONY_BASE}/#practice-tasks`,
+        actionLabel: "去绑定"
+      };
+    }
+    if (raw === "gitcode_query_failed") {
+      return {
+        status: "error",
+        detail: "鸿蒙实践中心查询 GitCode Star 状态失败，请稍后重试。",
+        actionUrl: `${HARMONY_BASE}/#practice-tasks`,
+        actionLabel: "打开页面"
+      };
+    }
+    if (raw === "task_repos_not_configured") {
+      return {
+        status: "error",
+        detail: "鸿蒙实践中心暂未配置 Star 核验目标仓库，请稍后再试。",
+        actionUrl: `${HARMONY_BASE}/#practice-tasks`,
+        actionLabel: "查看任务"
+      };
+    }
+    return {
+      status: "error",
+      detail: raw ? `核验鸿蒙案例仓 Star 失败：${raw}` : "核验鸿蒙案例仓 Star 失败，请稍后重试。",
+      actionUrl: `${HARMONY_BASE}/#practice-tasks`,
+      actionLabel: "打开页面"
+    };
+  }
+
   function isActionNeededStatus(status) {
-    return ["need_login", "need_realname", "need_selection", "need_consent"].includes(status);
+    return ["need_login", "need_realname", "need_selection", "need_consent", "need_bind", "need_gitcode_login"].includes(status);
   }
 
   function summarizeDayStatus(data, settings, today) {
@@ -593,7 +763,11 @@
           ? "需实名"
           : first.runStatus === "need_selection"
             ? "需选账号"
-            : "需处理";
+            : first.runStatus === "need_bind"
+              ? "需绑仓号"
+              : first.runStatus === "need_gitcode_login"
+                ? "需登仓号"
+                : "需处理";
       hint = `${effectiveDoneCount}/${enabledCount} 已完成 · ${first.shortTitle}：${first.runDetail}`;
     } else if (errorItems.length > 0) {
       tone = "alert";
@@ -667,7 +841,15 @@
     }
 
     const notifyKind = needAction.length > 0
-      ? (needAction[0].status === "need_consent" ? "consent" : (needAction[0].status === "need_login" ? "login" : "grow"))
+      ? (needAction[0].status === "need_consent"
+          ? "consent"
+          : needAction[0].status === "need_login"
+            ? "login"
+            : needAction[0].status === "need_bind"
+              ? "harmony"
+              : needAction[0].status === "need_gitcode_login"
+                ? "gitcode"
+                : "grow")
       : "done";
 
     const title = summary.allDone
@@ -698,6 +880,12 @@
     AIDEVBP_BASE,
     AGENT_BASE,
     DEVSPACE_TRIAL_URL,
+    GITCODE_BASE,
+    GITCODE_WEB_API_BASE,
+    GITCODE_LOGIN_URL,
+    ATOMGIT_BASE,
+    ATOMGIT_WEB_API_BASE,
+    DEFAULT_HARMONY_STAR_ORG,
     DAILY_TASK_DEFS,
     DAILY_TASK_TAGS,
     TASK_DEF_BY_TAG,
@@ -721,6 +909,10 @@
     translateSignInError,
     mergeGrowTasks,
     pickNextCase,
+    normalizeGitCodeRepoPath,
+    extractGitCodeUsername,
+    pickNextUnstarredRepos,
+    translateHarmonyStarError,
     isActionNeededStatus,
     summarizeDayStatus,
     buildRunSummary

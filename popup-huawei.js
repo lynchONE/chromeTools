@@ -15,7 +15,6 @@ async function setupHuaweiGrowPanel() {
 
   const navDot = document.querySelector("#nav-huawei-dot");
   const homeBar = document.querySelector("#home-huawei-bar");
-  const homeBadge = document.querySelector("#home-huawei-badge");
   const homeHint = document.querySelector("#home-huawei-hint");
   const homeActionBtn = document.querySelector("#home-huawei-action");
 
@@ -55,8 +54,10 @@ async function setupHuaweiGrowPanel() {
     renderProjectTabs(summarizeDayStatus(stateData, stateSettings));
   });
 
+
   function selectProject(id) {
     activeProjectId = id;
+    document.querySelector(".panes").scrollTop = 0;
     huaweiPanel.hidden = id !== huaweiProject.id;
     sitePanel.show(id);
     renderAll();
@@ -88,101 +89,84 @@ async function setupHuaweiGrowPanel() {
       });
   }
 
-  function renderProjectTabs(summary) {
-    if (projectCountEl) {
-      projectCountEl.textContent = `${projects.length} 项`;
-    }
-    if (!projectTabsEl) return;
-    projectTabsEl.replaceChildren();
-    for (const proj of projects) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "checkin-project-tab";
-      btn.setAttribute("role", "tab");
-      btn.setAttribute("aria-selected", String(proj.id === activeProjectId));
-      btn.title = proj.description || proj.name;
-
-      const dot = document.createElement("span");
-      dot.className = "hw-dot";
-      const isHuawei = proj.id === huaweiProject.id;
-      const result = sitePanel.getState(proj.id)?.result;
-      const doneToday = siteCheckin.isDoneToday(result);
-      if (isHuawei && stateData.running) dot.classList.add("is-running");
-      else if (isHuawei ? stateData.loggedIn === true : doneToday) dot.classList.add("is-online");
-      else if (isHuawei ? stateData.loggedIn === false : result?.day === siteCheckin.clock().day) dot.classList.add("is-warn");
-
-      const name = document.createElement("span");
-      name.textContent = proj.name;
-
-      const meta = document.createElement("span");
-      meta.className = "checkin-project-meta";
-      meta.textContent = isHuawei ? `${summary.effectiveDoneCount}/${summary.enabledCount}` : `${Number(doneToday)}/1`;
-
-      btn.append(dot, name, meta);
-      btn.addEventListener("click", () => {
-        selectProject(proj.id);
-        if (isHuawei && needsAutoSync()) void syncStatus({ silent: true });
-      });
-      projectTabsEl.append(btn);
-    }
+  function canQuickRun(summary) {
+    return !summary.allDone && summary.enabledCount > 0 && stateData.loggedIn !== false && !stateData.running;
   }
 
-  function renderNavAndHome(summary) {
-    const projPrefix = `${huaweiProject.shortName} · `;
+  function huaweiProgress(summary) {
+    const attention = summary.enabledCount > 0 && ["warm", "alert"].includes(summary.tone);
+    const label = stateData.running ? "执行中" : !summary.enabledCount ? "未勾选"
+      : summary.tone === "alert" ? "需重试" : attention ? summary.badge
+      : summary.pendingSyncCount ? "到账中" : summary.allDone ? "已完成" : "待完成";
+    return {
+      label, attention, total: summary.enabledCount, count: summary.confirmedCount,
+      done: summary.allDone && !summary.pendingSyncCount
+    };
+  }
 
-    if (navDot) {
-      if (summary.tone === "running" || summary.tone === "pending") {
-        navDot.hidden = false;
-        navDot.className = "nav-dot is-ok";
-        navDot.title = summary.badge || "有待完成自动签到任务";
-      } else if (summary.tone === "warm") {
-        navDot.hidden = false;
-        navDot.className = "nav-dot is-warm";
-        navDot.title = summary.badge || "自动签到任务需处理";
-      } else if (summary.tone === "alert") {
-        navDot.hidden = false;
-        navDot.className = "nav-dot";
-        navDot.title = summary.badge || "自动签到执行异常";
-      } else {
-        navDot.hidden = true;
-      }
-    }
+  // 状态刷新只更新文字，保留当前焦点和方向键导航。
+  function createProjectTab(proj, index) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "project-" + proj.id;
+    btn.className = "checkin-project-tab";
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-controls", proj === huaweiProject ? "checkin-huawei-panel" : "checkin-site-panel");
+    btn.title = proj.description;
+    const name = document.createElement("strong");
+    name.textContent = proj.name;
+    const meta = document.createElement("span");
+    meta.className = "checkin-project-meta";
+    btn.append(name, meta);
+    btn.addEventListener("click", () => {
+      selectProject(proj.id);
+      if (proj === huaweiProject && needsAutoSync()) void syncStatus({ silent: true });
+    });
+    btn.addEventListener("keydown", event => {
+      const end = projects.length - 1;
+      const target = { Home: 0, End: end, ArrowLeft: index ? index - 1 : end, ArrowRight: index === end ? 0 : index + 1 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      const next = projectTabsEl.children[target];
+      next.focus();
+      next.click();
+    });
+    projectTabsEl.append(btn);
+    return btn;
+  }
 
-    if (homeBadge) {
-      homeBadge.hidden = !summary.badge;
-      homeBadge.textContent = summary.badge || "";
-      homeBadge.classList.remove("is-warm", "is-alert", "is-success");
-      if (summary.tone === "warm") homeBadge.classList.add("is-warm");
-      else if (summary.tone === "alert") homeBadge.classList.add("is-alert");
-      else if (summary.tone === "ok") homeBadge.classList.add("is-success");
-    }
-
-    if (homeHint) {
-      const text = `${projPrefix}${summary.hint}`;
-      homeHint.textContent = text;
-      homeHint.title = text;
-    }
-
-    if (homeActionBtn) {
-      homeActionBtn.classList.remove("is-primary");
-      if (stateData.running) {
-        homeActionBtn.textContent = "签到中…";
-        homeActionBtn.disabled = true;
-      } else if (!summary.allDone && stateData.loggedIn === false) {
-        homeActionBtn.textContent = "去登录 ↗";
-        homeActionBtn.disabled = false;
-      } else if (stateData.loggedIn === true && !summary.allDone && summary.enabledCount > 0) {
-        homeActionBtn.textContent = "一键签到";
-        homeActionBtn.classList.add("is-primary");
-        homeActionBtn.disabled = false;
-      } else if (summary.allDone) {
-        homeActionBtn.textContent = "查看 →";
-        homeActionBtn.disabled = false;
-      } else {
-        homeActionBtn.textContent = "一键签到";
-        homeActionBtn.disabled = false;
-      }
-    }
+  function renderProjectTabs(summary) {
+    const progress = projects.map(proj => proj === huaweiProject
+      ? huaweiProgress(summary) : sitePanel.progress(proj.id));
+    const completed = progress.filter(info => info.done).length;
+    const total = progress.filter(info => info.total > 0).length;
+    const needsAttention = progress.some(info => info.attention);
+    const counter = completed + "/" + total;
+    projectCountEl.textContent = "今日完成 " + counter + " 个项目";
+    const descriptions = [];
+    projects.forEach((proj, index) => {
+      const btn = projectTabsEl.children[index] || createProjectTab(proj, index);
+      const info = progress[index];
+      const selected = proj.id === activeProjectId;
+      btn.setAttribute("aria-selected", String(selected));
+      btn.tabIndex = selected ? 0 : -1;
+      btn.dataset.state = info.attention ? "attention" : info.done ? "done" : "pending";
+      const text = info.label + (info.total ? "  " + info.count + "/" + info.total : "");
+      btn.lastElementChild.textContent = text;
+      descriptions.push((proj.shortName || proj.name) + " · " + text);
+    });
+    const detail = descriptions.join(" / ");
+    homeHint.textContent = "已完成 " + counter;
+    homeBar.title = detail;
+    homeBar.setAttribute("aria-label", "自动签到，查看任务。" + detail);
+    navDot.hidden = completed === total && !needsAttention;
+    navDot.className = "nav-dot " + (needsAttention ? "is-warm" : "is-ok");
+    navDot.title = detail;
+    // 快捷执行只作用于华为云，其他项目始终由各自的面板控制。
+    const quickRun = canQuickRun(summary);
+    homeActionBtn.classList.toggle("is-primary", quickRun);
+    homeActionBtn.disabled = stateData.running;
+    homeActionBtn.textContent = stateData.running ? "执行中…" : quickRun ? "华为云签到" : "查看任务";
   }
 
   function renderHero(summary) {
@@ -271,15 +255,23 @@ async function setupHuaweiGrowPanel() {
 
   function renderTaskList(summary) {
     if (todayCountEl) {
-      todayCountEl.textContent = `${summary.effectiveDoneCount}/${summary.enabledCount}`;
+      todayCountEl.textContent = summary.confirmedCount + "/" + summary.enabledCount +
+        (summary.pendingSyncCount ? " · " + summary.pendingSyncCount + " 项到账中" : "");
+      todayCountEl.title = "仅统计已勾选的任务";
     }
 
+    const openTasks = new Set([...taskListEl.querySelectorAll("details[open]")]
+      .map(details => details.closest(".hw-task-item").dataset.tag));
+    const focused = taskListEl.contains(document.activeElement) ? document.activeElement : null;
+    const focusTag = focused?.closest(".hw-task-item")?.dataset.tag;
     taskListEl.replaceChildren();
     for (const def of DAILY_TASK_DEFS) {
       const task = stateData.tasks?.[def.tag] || huaweiGrowCore.createDefaultTaskState(def);
       const enabled = Boolean(stateSettings.tasks?.[def.tag]);
 
       const row = document.createElement("div");
+      row.dataset.tag = def.tag;
+      row.setAttribute("role", "listitem");
       row.className = "hw-task-item" + (enabled ? "" : " is-muted");
 
       const checkLabel = document.createElement("label");
@@ -287,6 +279,7 @@ async function setupHuaweiGrowPanel() {
       checkLabel.title = enabled ? `已开启自动执行「${def.shortTitle}」` : `已暂停自动执行「${def.shortTitle}」`;
       const checkInput = document.createElement("input");
       checkInput.type = "checkbox";
+      checkInput.setAttribute("aria-label", "自动执行" + def.shortTitle);
       checkInput.checked = enabled;
       checkInput.disabled = stateData.running;
       checkInput.addEventListener("change", () => {
@@ -297,7 +290,9 @@ async function setupHuaweiGrowPanel() {
       const main = document.createElement("div");
       main.className = "hw-task-main";
 
-      const top = document.createElement("div");
+      const details = document.createElement("details");
+      details.open = openTasks.has(def.tag);
+      const top = document.createElement("summary");
       top.className = "hw-task-top";
 
       const nameEl = document.createElement("span");
@@ -317,9 +312,7 @@ async function setupHuaweiGrowPanel() {
 
       const sub = document.createElement("div");
       sub.className = "hw-task-sub";
-      if (!enabled) {
-        sub.textContent = "已关闭自动执行（仍可点击右侧单独运行）";
-      } else if (task.isFinish || task.runStatus === "done") {
+      if (task.isFinish || task.runStatus === "done") {
         sub.textContent = task.runDetail || "今日已完成";
         sub.classList.add("is-ok");
       } else if (task.runStatus === "pending_sync") {
@@ -335,11 +328,26 @@ async function setupHuaweiGrowPanel() {
         sub.textContent = task.runDetail || "执行失败，可点击重试";
         sub.classList.add("is-error");
       } else {
-        sub.textContent = def.description;
+        sub.textContent = enabled ? def.description : "已关闭自动执行，可单独执行";
       }
       sub.title = sub.textContent;
 
-      main.append(top, sub);
+      const extra = document.createElement("dl");
+      extra.className = "hw-task-detail";
+      const addField = (label, value) => {
+        const key = document.createElement("dt");
+        const text = document.createElement("dd");
+        key.textContent = label;
+        text.textContent = value;
+        extra.append(key, text);
+      };
+      addField("说明", def.description);
+      addField("执行", enabled ? "已加入批量执行" : "仅手动执行");
+      if (task.runAt) addField("时间", formatShortTime(task.runAt));
+      if (task.runDetail) addField(task.runStatus === "running" ? "进度" : "结果", task.runDetail);
+      else if (sub.textContent !== def.description && enabled) addField("状态", sub.textContent);
+      details.append(top, extra);
+      main.append(details, sub);
 
       const actionWrap = document.createElement("div");
       actionWrap.className = "hw-task-action";
@@ -384,6 +392,10 @@ async function setupHuaweiGrowPanel() {
 
       row.append(checkLabel, main, actionWrap);
       taskListEl.append(row);
+      if (focusTag === def.tag) {
+        const target = row.querySelector(focused.localName);
+        (target && !target.disabled ? target : top).focus({ preventScroll: true });
+      }
     }
   }
 
@@ -405,7 +417,6 @@ async function setupHuaweiGrowPanel() {
   function renderAll() {
     const summary = summarizeDayStatus(stateData, stateSettings);
     renderProjectTabs(summary);
-    renderNavAndHome(summary);
     renderHero(summary);
     renderTaskList(summary);
     renderSettings();
@@ -512,25 +523,12 @@ async function setupHuaweiGrowPanel() {
     homeActionBtn.addEventListener("click", e => {
       e.stopPropagation();
       const summary = summarizeDayStatus(stateData, stateSettings);
-      if (!summary.allDone && stateData.loggedIn === false) {
-        openHuaweiPage({ target: "login" });
-        return;
-      }
-      selectProject(huaweiProject.id);
-      if (!summary.allDone && summary.enabledCount > 0 && !stateData.running) {
-        switchTab("checkin");
-        void triggerRun(null);
-      } else {
-        switchTab("checkin");
-      }
+      const quickRun = canQuickRun(summary);
+      if (quickRun) selectProject(huaweiProject.id);
+      switchTab("checkin");
+      if (quickRun) void triggerRun(null);
     });
     homeBar.addEventListener("click", () => switchTab("checkin"));
-    homeBar.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        switchTab("checkin");
-      }
-    });
   }
 
   runNowBtn?.addEventListener("click", () => {
@@ -604,6 +602,7 @@ async function setupHuaweiGrowPanel() {
     }
   });
 
+  renderAll();
   const ok = await loadState();
   if (ok && needsAutoSync()) {
     // 停留在「自动签到」页时允许按需后台同站核验；在其他分页仅零干扰复用已打开的成长中心标签页

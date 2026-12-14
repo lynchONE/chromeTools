@@ -1,4 +1,4 @@
-/* 截图搜图工作台 · 瑞士极简画布与画廊风格 */
+/* 截图搜图工作台 · 晴空画布与画廊 */
 
 body {
   margin: 0;
@@ -700,4 +700,21 @@ fieldset {
   .workspace { height: 55dvh; }
   aside { border-left: 0; border-top: 1px solid var(--line); }
   #preview-box { height: 136px; }
+}
+
+body > #empty {
+  width: min(94%, 540px);
+  margin: 12vh auto 0;
+  padding: 30px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+@media (max-width: 640px) {
+  .workspace-actions, .header-actions { gap: 5px; }
+  #results { padding: 14px; }
+  .results-heading { flex-wrap: wrap; }
+  .workspace-footer { font-size: 11px; }
+  .heading { gap: 7px; }
 }

@@ -1,6 +1,7 @@
 importScripts("sites.js", "ad-rules.js", "request-signals.js", "subtitle-data.js", "subtitle-service.js", "image-search-engines.js", "image-search-results.js", "image-search-service.js", "image-search-jobs.js", "coin-doc-extract.js", "coin-parser.js", "coin-service.js", "address-service.js", "huawei-grow-core.js", "huawei-grow-service.js");
 importScripts("site-checkin-core.js", "site-checkin-service.js");
 importScripts("github-repos-core.js");
+importScripts("update-core.js", "update-service.js");
 
 chrome.storage.local.remove("subtitleSpeechLanguage").catch(() => {});
 
@@ -105,6 +106,16 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       return;
     }
     if (handleHuaweiGrowMessage(message, respond)) {
+      return true;
+    }
+  }
+  if (typeof message?.type === "string" && message.type.startsWith("quiet-play:update-")) {
+    const extOrigin = chrome.runtime.getURL("");
+    if (!sender.url || !sender.url.startsWith(extOrigin)) {
+      respond({ ok: false, error: "无权访问扩展更新服务" });
+      return;
+    }
+    if (handleExtensionUpdateMessage(message, respond)) {
       return true;
     }
   }

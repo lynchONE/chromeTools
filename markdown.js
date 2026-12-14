@@ -173,8 +173,10 @@ $$
   let sourceTabId;
   let toastTimer;
   let currentRaw = "";
+  const appearance = localStorage.getItem("quiet-play:appearance");
   const defaultPreferences = {
-    theme: "light",
+    theme: appearance === "dark" || (appearance !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)
+      ? "dark" : "light",
     font: "sans",
     fontSize: 16,
     pageWidth: 860,
@@ -666,6 +668,7 @@ $$
 
     const titleText = meta?.title || headings[0]?.text || "Markdown 阅读器";
     docTitle.textContent = titleText;
+    docTitle.title = titleText;
     document.title = `${titleText} · 原页播放`;
 
     const plainText = raw.replace(/```[\s\S]*?```/g, "").replace(/[#>*_`~\-!\[\]()]/g, "").trim();
@@ -822,7 +825,31 @@ $$
   };
 
   const toggleTocBtn = document.querySelector("#toggle-toc");
+  const compactView = matchMedia("(max-width: 960px)");
+  let drawerOpen = false;
+  function updateTocVisibility() {
+    const visible = compactView.matches ? drawerOpen : preferences.tocVisible;
+    tocSidebar.hidden = !visible;
+    toggleTocBtn.setAttribute("aria-pressed", String(visible));
+  }
+  function closeDrawer() {
+    drawerOpen = false;
+    updateTocVisibility();
+  }
+  compactView.addEventListener("change", closeDrawer);
+  tocList.addEventListener("click", event => {
+    if (drawerOpen && event.target.closest(".toc-item")) {
+      closeDrawer();
+      readerPane.focus({ preventScroll: true });
+    }
+  });
   toggleTocBtn.onclick = () => {
+    if (compactView.matches) {
+      drawerOpen = !drawerOpen;
+      updateTocVisibility();
+      if (drawerOpen) tocFilter.focus();
+      return;
+    }
     preferences.tocVisible = !preferences.tocVisible;
     applyPreferences();
     savePreferences();
@@ -881,8 +908,7 @@ $$
     fontSizeVal.textContent = preferences.fontSize + "px";
     pageWidthVal.textContent = preferences.pageWidth + "px";
     lineNumbersInput.checked = Boolean(preferences.lineNumbers);
-    tocSidebar.hidden = !preferences.tocVisible;
-    toggleTocBtn.setAttribute("aria-pressed", String(Boolean(preferences.tocVisible)));
+    updateTocVisibility();
 
     for (const btn of document.querySelectorAll("[data-set-theme]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.setTheme === preferences.theme));
@@ -1040,6 +1066,20 @@ $$
   // Close dropdown menus when clicking outside or choosing an item
   const appearanceMenu = document.querySelector(".appearance-menu");
   const docMenu = document.querySelector(".doc-menu");
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    const open = [appearanceMenu, docMenu].find(menu => menu.open);
+    if (open) {
+      open.open = false;
+      open.querySelector("summary").focus();
+    } else if (drawerOpen) {
+      closeDrawer();
+      toggleTocBtn.focus();
+    }
+  });
+  document.addEventListener("pointerdown", event => {
+    if (drawerOpen && !tocSidebar.contains(event.target) && !toggleTocBtn.contains(event.target)) closeDrawer();
+  });
   document.addEventListener("pointerdown", event => {
     if (appearanceMenu?.open && !appearanceMenu.contains(event.target)) {
       appearanceMenu.open = false;

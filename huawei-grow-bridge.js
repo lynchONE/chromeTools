@@ -7,6 +7,10 @@
   const IS_HARMONY = HOST === "harmonybp.developer.huaweicloud.com";
   const IS_AIDEVBP = HOST === "aidevbp.developer.huaweicloud.com";
   const IS_DEVSPACE = HOST === "devstation.developer.huaweicloud.com";
+  const IS_GITCODE = HOST === "gitcode.com" || HOST === "www.gitcode.com";
+  const IS_ATOMGIT = HOST === "atomgit.com" || HOST === "www.atomgit.com";
+  const IS_GITCODE_SITE = IS_GITCODE || IS_ATOMGIT;
+  const GITCODE_API_BASE = IS_ATOMGIT ? "https://web-api.atomgit.com" : "https://web-api.gitcode.com";
 
   let devspaceReadyAt = 0;
   let aidevbpRetryClicks = 0;
@@ -38,8 +42,9 @@
   }
 
   /* 严格白名单：仅允许当前站点对应的官方签到/积分接口路径 */
-  function isAllowedBridgeUrl(rawUrl) {
+  function isAllowedBridgeUrl(rawUrl, method = "GET") {
     if (typeof rawUrl !== "string") return false;
+    const upperMethod = String(method || "GET").toUpperCase();
     if (IS_GROW) {
       return rawUrl.startsWith("https://grow-dataset.developer.huaweicloud.com/api/v1/hdgrowservice/");
     }
@@ -49,13 +54,66 @@
     if (IS_AIDEVBP) {
       return rawUrl.startsWith("https://aidevbp.developer.huaweicloud.com/api/v1/");
     }
+    if (IS_GITCODE_SITE) {
+      if (!rawUrl.startsWith(GITCODE_API_BASE + "/")) return false;
+      const pathAndQuery = rawUrl.slice(GITCODE_API_BASE.length);
+      const pathname = pathAndQuery.split("?")[0];
+      // 严禁任何取消 Star 请求
+      if (/\/unstar(?:\/|$)/i.test(pathname)) return false;
+      if (upperMethod === "GET") {
+        if (pathname === "/uc/api/v1/user/oauth/token" || pathname === "/uc/api/v1/user/oauth/userInfo") {
+          return true;
+        }
+        if (/^\/api\/v2\/groups\/[^/?#]+\/projects$/.test(pathname)) {
+          return true;
+        }
+        if (/^\/api\/v2\/projects\/[^/?#]+$/.test(pathname)) {
+          return true;
+        }
+        return false;
+      }
+      if (upperMethod === "POST") {
+        if (pathname === "/uc/api/v1/user/token/refresh") {
+          return true;
+        }
+        if (/^\/api\/v2\/projects\/[^/?#]+\/star$/.test(pathname)) {
+          return true;
+        }
+        return false;
+      }
+      return false;
+    }
     return false;
+  }
+
+  function buildGitCodeHeaders(extra = {}, bearerToken = "") {
+    const headers = {
+      Accept: "application/json",
+      "X-App-Channel": "gitcode-fe",
+      "X-App-Version": "0",
+      "X-Platform": "web",
+      ...extra
+    };
+    const token = bearerToken || (() => {
+      try {
+        return localStorage.getItem("access_token") || "";
+      } catch {
+        return "";
+      }
+    })();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
   }
 
   async function executeSameSiteFetch(payload) {
     const url = payload?.url;
     const method = String(payload?.method || "GET").toUpperCase();
-    if (!isAllowedBridgeUrl(url) || !["GET", "POST"].includes(method)) {
+    if (IS_GITCODE_SITE && typeof url === "string" && /\/unstar(?:[/?#]|$)/i.test(url)) {
+      return { ok: false, status: 403, json: null, text: "", error: "安全策略禁止执行取消 Star 操作。" };
+    }
+    if (!isAllowedBridgeUrl(url, method) || !["GET", "POST"].includes(method)) {
       return { ok: false, status: 400, json: null, text: "", error: "拒绝访问非白名单接口地址。" };
     }
 
@@ -64,9 +122,11 @@
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const headers = { Accept: "application/json" };
+      let headers = { Accept: "application/json" };
       if (typeof payload?.body === "string" && payload.body.length > 0) {
-        headers["Content-Type"] = "application/json";
+        headers["Content-Type"] = typeof payload?.contentType === "string" && payload.contentType
+          ? payload.contentType
+          : "application/json";
       }
       if (IS_GROW) {
         try {
@@ -82,6 +142,8 @@
         } catch {
           // 忽略存储读取异常
         }
+      } else if (IS_GITCODE_SITE) {
+        headers = buildGitCodeHeaders(headers, payload?.bearerToken || "");
       }
 
       const response = await fetch(url, {
@@ -106,7 +168,7 @@
         status: 0,
         json: null,
         text: "",
-        error: error?.name === "AbortError" ? "请求华为云接口超时，请检查网络连接。" : (error?.message || "同站请求华为云接口失败。")
+        error: error?.name === "AbortError" ? "请求目标站点接口超时，请检查网络连接。" : (error?.message || "同站请求目标接口失败。")
       };
     } finally {
       clearTimeout(timer);
@@ -591,6 +653,202 @@
     };
   }
 
+  /* ---------- AtomGit / GitCode 同站登录态检测与令牌自愈（对齐官方 checkIsLogin / token refresh） ---------- */
+  function extractGitCodeUserNameLocal(raw) {
+    if (!raw || typeof raw !== "object") return "";
+    const obj = raw.data && typeof raw.data === "object" && !Array.isArray(raw.data) ? raw.data : raw;
+    return pickFirstText(obj, ["username", "atomgit_username", "login", "user_name"]);
+  }
+
+  async function verifyGitCodeUserInfo(accessToken) {
+    if (!accessToken) return { state: "unauthorized", status: 401 };
+    try {
+      const res = await fetchAiDevBpWithTimeout(
+        `${GITCODE_API_BASE}/uc/api/v1/user/oauth/userInfo`,
+        {
+          method: "GET",
+          headers: buildGitCodeHeaders({}, accessToken)
+        },
+        12000
+      );
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        const username = extractGitCodeUserNameLocal(json);
+        const obj = json?.data && typeof json.data === "object" && !Array.isArray(json.data) ? json.data : json;
+        if (username || obj?.id) {
+          return { state: "ok", status: res.status, username, userInfo: obj };
+        }
+        return { state: "unauthorized", status: res.status };
+      }
+      if (res.status === 401 || res.status === 403 || res.status === 424) {
+        return { state: "unauthorized", status: res.status };
+      }
+      if ([502, 503, 504, 429].includes(res.status)) {
+        return { state: "transient", status: res.status };
+      }
+      return { state: "error", status: res.status };
+    } catch {
+      return { state: "transient", status: 0 };
+    }
+  }
+
+  async function tryRefreshGitCodeToken(accessToken, refreshToken) {
+    if (!accessToken || !refreshToken) return { state: "skip", status: 0 };
+    try {
+      const res = await fetchAiDevBpWithTimeout(
+        `${GITCODE_API_BASE}/uc/api/v1/user/token/refresh`,
+        {
+          method: "POST",
+          headers: buildGitCodeHeaders({ "Content-Type": "application/x-www-form-urlencoded" }, accessToken),
+          body: `refresh_token=${encodeURIComponent(refreshToken)}`
+        },
+        12000
+      );
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        const nextAccess = json?.access_token || json?.data?.access_token || "";
+        const nextRefresh = json?.refresh_token || json?.data?.refresh_token || refreshToken;
+        if (nextAccess) {
+          try {
+            localStorage.setItem("access_token", nextAccess);
+            if (nextRefresh) localStorage.setItem("refresh_token", nextRefresh);
+          } catch {
+            // 忽略存储写入异常
+          }
+          return { state: "ok", status: res.status, accessToken: nextAccess, refreshToken: nextRefresh };
+        }
+        return { state: "unauthorized", status: res.status };
+      }
+      if ([502, 503, 504, 429].includes(res.status)) {
+        return { state: "transient", status: res.status };
+      }
+      return { state: "unauthorized", status: res.status };
+    } catch {
+      return { state: "transient", status: 0 };
+    }
+  }
+
+  async function tryExchangeGitCodeOAuthToken() {
+    try {
+      const res = await fetchAiDevBpWithTimeout(
+        `${GITCODE_API_BASE}/uc/api/v1/user/oauth/token`,
+        {
+          method: "GET",
+          headers: buildGitCodeHeaders({}, "")
+        },
+        12000
+      );
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        const nextAccess = json?.access_token || json?.data?.access_token || "";
+        const nextRefresh = json?.refresh_token || json?.data?.refresh_token || "";
+        if (nextAccess) {
+          try {
+            localStorage.setItem("access_token", nextAccess);
+            if (nextRefresh) localStorage.setItem("refresh_token", nextRefresh);
+          } catch {
+            // 忽略存储写入异常
+          }
+          return { state: "ok", status: res.status, accessToken: nextAccess, refreshToken: nextRefresh };
+        }
+        return { state: "unauthorized", status: res.status };
+      }
+      if ([502, 503, 504, 429].includes(res.status)) {
+        return { state: "transient", status: res.status };
+      }
+      return { state: "unauthorized", status: res.status };
+    } catch {
+      return { state: "transient", status: 0 };
+    }
+  }
+
+  async function probeGitCodeSession() {
+    let accessToken = "";
+    let refreshToken = "";
+    try {
+      accessToken = localStorage.getItem("access_token") || "";
+      refreshToken = localStorage.getItem("refresh_token") || "";
+    } catch {
+      return { status: "error", host: HOST, apiBase: GITCODE_API_BASE, detail: "无法读取 AtomGit（GitCode）本地存储。" };
+    }
+
+    let sawTransient = false;
+
+    // 1) 已有 access_token 时先实测验活
+    if (accessToken) {
+      const check = await verifyGitCodeUserInfo(accessToken);
+      if (check.state === "ok") {
+        return {
+          status: "ok",
+          host: HOST,
+          apiBase: GITCODE_API_BASE,
+          accessToken,
+          username: check.username,
+          userInfo: check.userInfo
+        };
+      }
+      if (check.state === "transient") {
+        sawTransient = true;
+      } else if (check.state === "unauthorized" && refreshToken) {
+        // 2) access_token 失效时尝试官方 token/refresh 续签
+        const refreshed = await tryRefreshGitCodeToken(accessToken, refreshToken);
+        if (refreshed.state === "ok") {
+          const checkRefreshed = await verifyGitCodeUserInfo(refreshed.accessToken);
+          if (checkRefreshed.state === "ok") {
+            return {
+              status: "ok",
+              host: HOST,
+              apiBase: GITCODE_API_BASE,
+              accessToken: refreshed.accessToken,
+              username: checkRefreshed.username,
+              userInfo: checkRefreshed.userInfo
+            };
+          }
+          if (checkRefreshed.state === "transient") sawTransient = true;
+        } else if (refreshed.state === "transient") {
+          sawTransient = true;
+        }
+      }
+    }
+
+    // 3) 缺失或续签失效时，按官方 checkIsLogin() 借 SSO Cookie 换取 oauth/token 并验活
+    if (!sawTransient) {
+      const exchanged = await tryExchangeGitCodeOAuthToken();
+      if (exchanged.state === "ok") {
+        const checkExchanged = await verifyGitCodeUserInfo(exchanged.accessToken);
+        if (checkExchanged.state === "ok") {
+          return {
+            status: "ok",
+            host: HOST,
+            apiBase: GITCODE_API_BASE,
+            accessToken: exchanged.accessToken,
+            username: checkExchanged.username,
+            userInfo: checkExchanged.userInfo
+          };
+        }
+        if (checkExchanged.state === "transient") sawTransient = true;
+      } else if (exchanged.state === "transient") {
+        sawTransient = true;
+      }
+    }
+
+    if (sawTransient) {
+      return {
+        status: "transient",
+        host: HOST,
+        apiBase: GITCODE_API_BASE,
+        detail: "AtomGit（GitCode）接口暂时繁忙，请稍后重试。"
+      };
+    }
+
+    return {
+      status: "need_login",
+      host: HOST,
+      apiBase: GITCODE_API_BASE,
+      detail: "当前浏览器未登录 AtomGit（GitCode）账号。"
+    };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     if (!message || typeof message.type !== "string") return false;
 
@@ -599,9 +857,16 @@
       return false;
     }
 
-    if ((IS_GROW || IS_HARMONY || IS_AIDEVBP) && message.type === "quiet-play:huawei-bridge-fetch") {
+    if ((IS_GROW || IS_HARMONY || IS_AIDEVBP || IS_GITCODE_SITE) && message.type === "quiet-play:huawei-bridge-fetch") {
       executeSameSiteFetch(message).then(respond, err => {
         respond({ ok: false, status: 0, json: null, text: "", error: err?.message || "同站请求异常。" });
+      });
+      return true;
+    }
+
+    if (IS_GITCODE_SITE && message.type === "quiet-play:huawei-bridge-gitcode-probe") {
+      probeGitCodeSession().then(respond, err => {
+        respond({ status: "error", host: HOST, apiBase: GITCODE_API_BASE, detail: err?.message || "检测 GitCode 登录态失败。" });
       });
       return true;
     }

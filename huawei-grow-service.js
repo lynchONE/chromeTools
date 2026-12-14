@@ -3,6 +3,7 @@
 let activeHuaweiRunPromise = null;
 let activeHuaweiSyncPromise = null;
 let lastGrowTabResumeCheckAt = 0;
+const ownedBackgroundTabIds = new Set();
 
 async function markPendingResumeToday() {
   const { data, settings } = await loadHuaweiState();
@@ -211,6 +212,7 @@ async function withBackgroundTab(url, runner, { loadTimeoutMs = 25000 } = {}) {
   if (tabId === undefined) {
     throw new Error("无法创建后台辅助标签页。");
   }
+  ownedBackgroundTabIds.add(tabId);
 
   let tabRemoved = false;
   let redirectLoginDetected = false;
@@ -270,6 +272,7 @@ async function withBackgroundTab(url, runner, { loadTimeoutMs = 25000 } = {}) {
       isRedirectedToLogin: () => redirectLoginDetected
     });
   } finally {
+    ownedBackgroundTabIds.delete(tabId);
     chrome.tabs.onRemoved.removeListener(onRemoved);
     chrome.tabs.onUpdated.removeListener(onUpdated);
     if (!tabRemoved) {
@@ -300,6 +303,7 @@ function createTabBridgeFetcher(tabId) {
       url,
       method: options.method || "GET",
       body: typeof options.body === "string" ? options.body : undefined,
+      contentType: typeof options.contentType === "string" ? options.contentType : undefined,
       bearerToken: typeof options.bearerToken === "string" ? options.bearerToken : undefined,
       timeoutMs
     }).catch(() => null);
@@ -323,7 +327,7 @@ async function withSiteBridgeContext({ matchPattern, fallbackUrl, allowCreateTab
   if (chrome.tabs?.query) {
     const existingTabs = await chrome.tabs.query({ url: matchPattern }).catch(() => []);
     for (const tab of existingTabs) {
-      if (tab?.id === undefined || tab.discarded) continue;
+      if (tab?.id === undefined || tab.discarded || ownedBackgroundTabIds.has(tab.id)) continue;
       const pong = await sendBridgeMessage(
         tab.id,
         { type: "quiet-play:huawei-bridge-ping" },
@@ -365,7 +369,7 @@ async function withSiteBridgeContext({ matchPattern, fallbackUrl, allowCreateTab
   );
 }
 
-/* ---------- 1. 同步成长中心登录态、总积分与 4 项每日任务状态 ---------- */
+/* ---------- 1. 同步成长中心登录态、总积分与 5 项每日任务状态 ---------- */
 async function fetchGrowSnapshot(fetchJson, prevData, settings, today, now) {
   const infoRes = await fetchJson(
     `${huaweiGrowCore.GROW_API_BASE}/v1/hdgrowservice/user/info`,
@@ -848,6 +852,556 @@ async function executeHarmonyCaseView(recentIds, onProgress) {
   );
 
   return detailRun;
+}
+
+/* ---------- 任务 2.5：Star 一个鸿蒙案例代码仓（复用 AtomGit/GitCode 浏览器会话自动 Star 未点过仓 + 鸿蒙实践中心核验） ---------- */
+function collectGitCodeAccountAliases(session) {
+  const aliases = new Set();
+  const push = val => {
+    if (typeof val === "string" && val.trim()) aliases.add(val.trim().toLowerCase());
+  };
+  push(session?.username);
+  const info = session?.userInfo;
+  if (info && typeof info === "object") {
+    push(info.username);
+    push(info.atomgit_username);
+    push(info.login);
+    push(info.user_name);
+  }
+  return aliases;
+}
+
+/* 获取 AtomGit / GitCode 已登录同站上下文（优先复用用户已开页，否则依次静默探测 gitcode.com 与 atomgit.com） */
+async function withGitCodeBridgeContext(primaryOrg, onProgress, runner) {
+  const safeOrg = encodeURIComponent(primaryOrg || huaweiGrowCore.DEFAULT_HARMONY_STAR_ORG);
+  let lastTransientDetail = "";
+
+  // 1) 优先零开销复用已打开且处于登录态的 gitcode.com / atomgit.com 标签页
+  if (chrome.tabs?.query) {
+    const patterns = [
+      `${huaweiGrowCore.GITCODE_BASE}/*`,
+      "https://www.gitcode.com/*",
+      `${huaweiGrowCore.ATOMGIT_BASE}/*`,
+      "https://www.atomgit.com/*"
+    ];
+    const seenIds = new Set();
+    for (const pattern of patterns) {
+      const existingTabs = await chrome.tabs.query({ url: pattern }).catch(() => []);
+      for (const tab of existingTabs) {
+        if (tab?.id === undefined || tab.discarded || seenIds.has(tab.id) || ownedBackgroundTabIds.has(tab.id)) continue;
+        seenIds.add(tab.id);
+        const probe = await sendBridgeMessage(
+          tab.id,
+          { type: "quiet-play:huawei-bridge-gitcode-probe" },
+          { retries: 1, retryDelayMs: 300 }
+        );
+        if (probe?.status === "ok" && probe.apiBase) {
+          return runner(createTabBridgeFetcher(tab.id), probe, { tabId: tab.id, reusedTab: true });
+        }
+        if (probe?.status === "transient" && probe.detail) {
+          lastTransientDetail = probe.detail;
+        }
+      }
+    }
+  }
+
+  // 2) 未复用成功时，依次静默打开 gitcode.com 与 atomgit.com 后台页探测登录态并在完成后关闭
+  const fallbackTargets = [
+    { label: "GitCode", url: `${huaweiGrowCore.GITCODE_BASE}/${safeOrg}` },
+    { label: "AtomGit", url: `${huaweiGrowCore.ATOMGIT_BASE}/${safeOrg}` }
+  ];
+
+  for (const target of fallbackTargets) {
+    onProgress?.(`正在检测 ${target.label} 登录状态…`);
+    const outcome = await withBackgroundTab(
+      target.url,
+      async ({ tabId, isRemoved }) => {
+        if (isRemoved()) {
+          return { outcome: "error", detail: `${target.label} 后台辅助页被提前关闭。` };
+        }
+        const pong = await sendBridgeMessage(
+          tabId,
+          { type: "quiet-play:huawei-bridge-ping" },
+          { retries: 8, retryDelayMs: 450 }
+        );
+        if (!pong?.ok) {
+          return { outcome: "transient", detail: `未能连接 ${target.label} 页面桥接脚本。` };
+        }
+        const probe = await sendBridgeMessage(
+          tabId,
+          { type: "quiet-play:huawei-bridge-gitcode-probe" },
+          { retries: 2, retryDelayMs: 600 }
+        );
+        if (probe?.status === "ok" && probe.apiBase) {
+          const result = await runner(createTabBridgeFetcher(tabId), probe, { tabId, reusedTab: false });
+          return { outcome: "ran", result };
+        }
+        if (probe?.status === "transient") {
+          return { outcome: "transient", detail: probe.detail || `${target.label} 接口暂时繁忙，请稍后重试。` };
+        }
+        return { outcome: "need_login", detail: probe?.detail || `未检测到 ${target.label} 登录状态。` };
+      },
+      { loadTimeoutMs: 25000 }
+    );
+
+    if (outcome?.outcome === "ran") {
+      return outcome.result;
+    }
+    if (outcome?.outcome === "transient") {
+      lastTransientDetail = outcome.detail || lastTransientDetail;
+      break;
+    }
+    if (outcome?.outcome === "error") {
+      return { gitcodeError: true, detail: outcome.detail };
+    }
+  }
+
+  if (lastTransientDetail) {
+    return { gitcodeError: true, detail: lastTransientDetail };
+  }
+  return { gitcodeNeedLogin: true };
+}
+
+/* 触发鸿蒙实践中心 gitcode-star 核验检查（POST /api/growth/tasks/gitcode-star/submit） */
+async function triggerHarmonyStarVerifyCheck(siteFetch) {
+  const res = await siteFetch(`${huaweiGrowCore.HARMONY_BASE}/api/growth/tasks/gitcode-star/submit`, {
+    method: "POST",
+    body: JSON.stringify({ case_id: null, payload: { action: "check" } })
+  });
+  return res;
+}
+
+async function executeHarmonyStarCaseRepo(starredPaths, onProgress) {
+  onProgress?.("正在检查鸿蒙案例仓 Star 任务状态与账号绑定…");
+  const harmonyTaskUrl = `${huaweiGrowCore.HARMONY_BASE}/#practice-tasks`;
+
+  // 阶段 A：检查鸿蒙实践中心登录态、绑定状态与今日是否已完成（已绑定时顺手乐观触发一次核验）
+  const prep = await withSiteBridgeContext(
+    {
+      matchPattern: "https://harmonybp.developer.huaweicloud.com/*",
+      fallbackUrl: harmonyTaskUrl,
+      allowCreateTab: true
+    },
+    async siteFetch => {
+      const [taskRes, bindRes] = await Promise.all([
+        siteFetch(`${huaweiGrowCore.HARMONY_BASE}/api/growth/tasks/gitcode-star`, { method: "GET" }),
+        siteFetch(`${huaweiGrowCore.HARMONY_BASE}/api/growth/bindings`, { method: "GET" }).catch(() => null)
+      ]);
+
+      if (taskRes.status === 401 || taskRes.json?.logged_in === false) {
+        return {
+          doneEarly: true,
+          result: {
+            tag: "hm_star_case_repo",
+            status: "need_login",
+            detail: "鸿蒙实践中心未检测到华为云登录态，请重新登录。",
+            actionUrl: huaweiGrowCore.GROW_LOGIN_URL,
+            actionLabel: "去登录"
+          }
+        };
+      }
+      if (!taskRes.ok || !taskRes.json) {
+        return {
+          doneEarly: true,
+          result: {
+            tag: "hm_star_case_repo",
+            status: "error",
+            detail: `读取鸿蒙 Star 任务状态失败（HTTP ${taskRes.status}）`,
+            actionUrl: harmonyTaskUrl,
+            actionLabel: "打开页面"
+          }
+        };
+      }
+
+      const taskInfo = taskRes.json.task || {};
+      if (taskInfo.completed_at || (taskInfo.today_status && taskInfo.today_status !== "todo")) {
+        return {
+          doneEarly: true,
+          result: {
+            tag: "hm_star_case_repo",
+            status: "pending_sync",
+            points: Number(taskInfo.points_hint) || 30,
+            detail: "鸿蒙站确认今日 Star 任务已完成，等待成长中心同步到账"
+          }
+        };
+      }
+
+      const bindings = Array.isArray(bindRes?.json?.bindings) ? bindRes.json.bindings : [];
+      const gitBinding = bindings.find(b => b && b.provider === "gitcode") || null;
+      const isBound = Boolean(taskInfo.git_bound || gitBinding?.login);
+      if (!isBound) {
+        return {
+          doneEarly: true,
+          result: {
+            tag: "hm_star_case_repo",
+            status: "need_bind",
+            detail: "请先在鸿蒙实践中心绑定 AtomGit（GitCode）账号后再执行。",
+            actionUrl: harmonyTaskUrl,
+            actionLabel: "去绑定"
+          }
+        };
+      }
+
+      // 若用户今天早些时候已手动 Star 过仓库但尚未触发核验，先轻量核验一次，避免多点 Star
+      const preCheck = await triggerHarmonyStarVerifyCheck(siteFetch).catch(() => null);
+      if (preCheck?.ok && (preCheck.json?.completed === true || preCheck.json?.already_awarded === true)) {
+        return {
+          doneEarly: true,
+          result: {
+            tag: "hm_star_case_repo",
+            status: "pending_sync",
+            points: Number(taskInfo.points_hint) || 30,
+            detail: "鸿蒙站核验已达标，预计 5 分钟内到账"
+          }
+        };
+      }
+
+      const orgs = Array.isArray(taskInfo.orgs)
+        ? taskInfo.orgs.map(x => String(x || "").trim()).filter(Boolean)
+        : [];
+      const repos = Array.isArray(taskInfo.repos)
+        ? taskInfo.repos.map(x => String(x || "").trim()).filter(Boolean)
+        : [];
+
+      // 若任务响应未下发组织或仓库白名单，兜底拉取鸿蒙案例列表补充 publicRepo
+      let fallbackCaseRepos = [];
+      if (!orgs.length && !repos.length) {
+        const casesRes = await siteFetch(`${huaweiGrowCore.HARMONY_BASE}/api/cases?page=1&pageSize=30`, {
+          method: "GET"
+        }).catch(() => null);
+        const caseList = Array.isArray(casesRes?.json?.cases) ? casesRes.json.cases : [];
+        fallbackCaseRepos = caseList.map(c => c?.publicRepo).filter(Boolean);
+      }
+
+      return {
+        doneEarly: false,
+        boundLogin: String(gitBinding?.login || "").trim(),
+        orgs: orgs.length ? orgs : (repos.length ? [] : [huaweiGrowCore.DEFAULT_HARMONY_STAR_ORG]),
+        repos,
+        fallbackCaseRepos,
+        points: Number(taskInfo.points_hint) || 30
+      };
+    }
+  );
+
+  if (prep?.redirectedToLogin) {
+    return {
+      tag: "hm_star_case_repo",
+      status: "need_login",
+      detail: "鸿蒙实践中心跳转登录页，请先登录华为云账号。",
+      actionUrl: huaweiGrowCore.GROW_LOGIN_URL,
+      actionLabel: "去登录"
+    };
+  }
+  if (prep?.doneEarly) {
+    return prep.result;
+  }
+
+  const { boundLogin, orgs, repos, fallbackCaseRepos, points } = prep;
+  const primaryOrg = orgs[0] || huaweiGrowCore.DEFAULT_HARMONY_STAR_ORG;
+
+  // 阶段 B：复用浏览器 AtomGit / GitCode 会话，核对账号一致性、筛选未 Star 仓并点 Star
+  const starOutcome = await withGitCodeBridgeContext(
+    primaryOrg,
+    onProgress,
+    async (gitFetch, session, ctx) => {
+      let activeAccessToken = session.accessToken || "";
+      const apiBase = session.apiBase || huaweiGrowCore.GITCODE_WEB_API_BASE;
+      const aliases = collectGitCodeAccountAliases(session);
+
+      if (boundLogin && aliases.size > 0 && !aliases.has(boundLogin.toLowerCase())) {
+        return {
+          status: "need_gitcode_login",
+          detail: `当前浏览器登录的 GitCode 账号（${session.username || [...aliases][0]}）与鸿蒙绑定账号（${boundLogin}）不一致，请切换账号或检查绑定。`,
+          actionUrl: harmonyTaskUrl,
+          actionLabel: "检查绑定"
+        };
+      }
+
+      onProgress?.("正在获取鸿蒙案例代码仓列表…");
+      const rawCandidates = [];
+
+      // 拉取目标组织下的全部项目（支持分页，最多 5 页覆盖 500 个仓库）
+      for (const org of orgs) {
+        for (let page = 1; page <= 5; page++) {
+          const listRes = await gitFetch(
+            `${apiBase}/api/v2/groups/${encodeURIComponent(org)}/projects?page=${page}&per_page=100`,
+            { method: "GET", bearerToken: activeAccessToken }
+          ).catch(() => null);
+          if (!listRes?.ok || !listRes.json) break;
+          const items = Array.isArray(listRes.json)
+            ? listRes.json
+            : (Array.isArray(listRes.json.content)
+                ? listRes.json.content
+                : (Array.isArray(listRes.json.data) ? listRes.json.data : []));
+          if (!items.length) break;
+          rawCandidates.push(...items);
+          const pageCount = Number(listRes.json.page_count);
+          if ((Number.isFinite(pageCount) && page >= pageCount) || items.length < 100) {
+            break;
+          }
+        }
+      }
+
+      for (const r of repos) rawCandidates.push(r);
+      for (const r of fallbackCaseRepos) rawCandidates.push(r);
+
+      const { candidates, knownStarred } = huaweiGrowCore.pickNextUnstarredRepos(rawCandidates, starredPaths);
+      const starredSet = new Set(knownStarred);
+
+      if (!candidates.length) {
+        return {
+          status: "error",
+          nextStarredRepos: [...starredSet].slice(-200),
+          detail: rawCandidates.length
+            ? "目标鸿蒙案例代码仓均已 Star，暂无新的未 Star 仓库可用。"
+            : "未能获取到可用的鸿蒙案例代码仓列表，请稍后重试。",
+          actionUrl: `${huaweiGrowCore.GITCODE_BASE}/${encodeURIComponent(primaryOrg)}`,
+          actionLabel: "查看仓库"
+        };
+      }
+
+      // 从候选中随机确定起始偏移，避免所有用户按同一顺序点 Star
+      const offset = huaweiGrowCore.randomInt(0, candidates.length - 1);
+      const ordered = [...candidates.slice(offset), ...candidates.slice(0, offset)];
+      const maxProbeCount = Math.min(ordered.length, 15);
+
+      let starredRepo = null;
+      let starAttempts = 0;
+
+      for (let i = 0; i < maxProbeCount && starAttempts < 3; i++) {
+        const cand = ordered[i];
+        const parts = cand.pathWithNamespace.split("/");
+        const encodedPath = `${encodeURIComponent(parts[0])}%2F${encodeURIComponent(parts[1])}`;
+        onProgress?.(`正在检查《${cand.name}》Star 状态…`);
+
+        const detailRes = await gitFetch(`${apiBase}/api/v2/projects/${encodedPath}`, {
+          method: "GET",
+          bearerToken: activeAccessToken
+        }).catch(() => null);
+
+        if (detailRes?.status === 401) {
+          const reprobe = await sendBridgeMessage(
+            ctx.tabId,
+            { type: "quiet-play:huawei-bridge-gitcode-probe" },
+            { retries: 1, retryDelayMs: 300 }
+          );
+          if (reprobe?.status === "ok" && reprobe.accessToken) {
+            activeAccessToken = reprobe.accessToken;
+            i -= 1;
+            continue;
+          }
+          return {
+            status: "need_gitcode_login",
+            nextStarredRepos: [...starredSet].slice(-200),
+            detail: "AtomGit（GitCode）登录会话已失效，请重新登录后重试。",
+            actionUrl: huaweiGrowCore.GITCODE_LOGIN_URL,
+            actionLabel: "去登录"
+          };
+        }
+
+        const proj = detailRes?.ok && detailRes.json && typeof detailRes.json === "object"
+          ? (detailRes.json.data && typeof detailRes.json.data === "object" ? detailRes.json.data : detailRes.json)
+          : null;
+
+        if (proj?.starred === true) {
+          starredSet.add(cand.key);
+          continue;
+        }
+
+        const projectId = proj?.id ?? cand.id;
+        if (!projectId) continue;
+
+        const repoTitle = (typeof proj?.name === "string" && proj.name.trim()) ? proj.name.trim() : cand.name;
+        onProgress?.(`正在为鸿蒙案例仓《${repoTitle}》点 Star…`);
+        await sleep(huaweiGrowCore.randomInt(900, 2100));
+
+        starAttempts += 1;
+        let starRes = await gitFetch(`${apiBase}/api/v2/projects/${encodeURIComponent(String(projectId))}/star`, {
+          method: "POST",
+          bearerToken: activeAccessToken
+        });
+
+        // 中途偶发 401 时自动刷新会话并重试一次
+        if (starRes.status === 401) {
+          const reprobe = await sendBridgeMessage(
+            ctx.tabId,
+            { type: "quiet-play:huawei-bridge-gitcode-probe" },
+            { retries: 1, retryDelayMs: 300 }
+          );
+          if (reprobe?.status === "ok" && reprobe.accessToken) {
+            activeAccessToken = reprobe.accessToken;
+            starRes = await gitFetch(`${apiBase}/api/v2/projects/${encodeURIComponent(String(projectId))}/star`, {
+              method: "POST",
+              bearerToken: activeAccessToken
+            });
+          }
+        }
+
+        if (starRes.status === 401 || starRes.status === 403) {
+          return {
+            status: "need_gitcode_login",
+            nextStarredRepos: [...starredSet].slice(-200),
+            detail: "AtomGit（GitCode）登录会话已失效或无操作权限，请重新登录后重试。",
+            actionUrl: huaweiGrowCore.GITCODE_LOGIN_URL,
+            actionLabel: "去登录"
+          };
+        }
+
+        const errText = String(starRes.json?.error_message || starRes.json?.message || starRes.text || "");
+        if (!starRes.ok) {
+          if (starRes.status === 409 || /already|已收藏|已点赞|已\s*star/i.test(errText)) {
+            starredSet.add(cand.key);
+            continue;
+          }
+          return {
+            status: "error",
+            nextStarredRepos: [...starredSet].slice(-200),
+            detail: errText ? `为《${repoTitle}》点 Star 失败：${errText}` : `为《${repoTitle}》点 Star 失败（HTTP ${starRes.status}）`,
+            actionUrl: cand.webUrl,
+            actionLabel: "打开仓库"
+          };
+        }
+
+        starredSet.add(cand.key);
+        starredRepo = { ...cand, id: projectId, name: repoTitle };
+        break;
+      }
+
+      if (!starredRepo) {
+        return {
+          status: "error",
+          nextStarredRepos: [...starredSet].slice(-200),
+          detail: "所检查的鸿蒙案例代码仓均已 Star，暂无新的未 Star 仓库可用。",
+          actionUrl: `${huaweiGrowCore.GITCODE_BASE}/${encodeURIComponent(primaryOrg)}`,
+          actionLabel: "查看仓库"
+        };
+      }
+
+      return {
+        status: "starred",
+        repo: starredRepo,
+        nextStarredRepos: [...starredSet].slice(-200)
+      };
+    }
+  );
+
+  if (starOutcome?.gitcodeNeedLogin) {
+    return {
+      tag: "hm_star_case_repo",
+      status: "need_gitcode_login",
+      detail: "当前浏览器未登录 AtomGit（GitCode），请登录后再自动 Star。",
+      actionUrl: huaweiGrowCore.GITCODE_LOGIN_URL,
+      actionLabel: "去登录"
+    };
+  }
+  if (starOutcome?.gitcodeError) {
+    return {
+      tag: "hm_star_case_repo",
+      status: "error",
+      detail: starOutcome.detail || "连接 AtomGit（GitCode）失败，请稍后重试。",
+      actionUrl: `${huaweiGrowCore.GITCODE_BASE}/${encodeURIComponent(primaryOrg)}`,
+      actionLabel: "打开仓库"
+    };
+  }
+  if (starOutcome?.status !== "starred") {
+    return {
+      tag: "hm_star_case_repo",
+      status: starOutcome?.status || "error",
+      nextStarredRepos: starOutcome?.nextStarredRepos,
+      detail: starOutcome?.detail || "执行鸿蒙案例仓 Star 失败，请重试。",
+      actionUrl: starOutcome?.actionUrl || harmonyTaskUrl,
+      actionLabel: starOutcome?.actionLabel || "去处理"
+    };
+  }
+
+  const { repo: starredRepo, nextStarredRepos } = starOutcome;
+  onProgress?.(`已 Star《${starredRepo.name}》，正在等待鸿蒙实践中心核验…`);
+  await sleep(huaweiGrowCore.randomInt(2000, 3400));
+
+  // 阶段 C：回到鸿蒙实践中心触发核验发分（允许因第三方索引延迟重试最多 2 次）
+  const verifyOutcome = await withSiteBridgeContext(
+    {
+      matchPattern: "https://harmonybp.developer.huaweicloud.com/*",
+      fallbackUrl: harmonyTaskUrl,
+      allowCreateTab: true
+    },
+    async siteFetch => {
+      let lastErrCode = "";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) {
+          onProgress?.(`正在再次核验《${starredRepo.name}》Star 积分（第 ${attempt + 1} 次）…`);
+          await sleep(huaweiGrowCore.randomInt(3200, 4800));
+          await chrome.runtime.getPlatformInfo().catch(() => {});
+        }
+        const checkRes = await triggerHarmonyStarVerifyCheck(siteFetch).catch(() => null);
+        if (checkRes?.status === 401) {
+          return {
+            tag: "hm_star_case_repo",
+            status: "need_login",
+            nextStarredRepos,
+            detail: "鸿蒙实践中心登录状态已失效，请重新登录后刷新核验。",
+            actionUrl: huaweiGrowCore.GROW_LOGIN_URL,
+            actionLabel: "去登录"
+          };
+        }
+        if (checkRes?.ok && (checkRes.json?.completed === true || checkRes.json?.already_awarded === true)) {
+          return {
+            tag: "hm_star_case_repo",
+            status: "pending_sync",
+            points,
+            nextStarredRepos,
+            detail: `已 Star《${starredRepo.name}》并完成核验，预计 5 分钟内到账`
+          };
+        }
+        const errCode = String(checkRes?.json?.message || checkRes?.json?.error || "").trim();
+        if (errCode) {
+          lastErrCode = errCode;
+          if (errCode === "not_bound" || errCode === "gitcode_user_not_found") {
+            const mapped = huaweiGrowCore.translateHarmonyStarError(errCode);
+            return { tag: "hm_star_case_repo", ...mapped, nextStarredRepos };
+          }
+        }
+      }
+
+      // 循环结束后再复查一次鸿蒙任务状态，避免已异步落库
+      const recheck = await siteFetch(`${huaweiGrowCore.HARMONY_BASE}/api/growth/tasks/gitcode-star`, {
+        method: "GET"
+      }).catch(() => null);
+      const recheckTask = recheck?.json?.task;
+      if (recheckTask?.completed_at || (recheckTask?.today_status && recheckTask.today_status !== "todo")) {
+        return {
+          tag: "hm_star_case_repo",
+          status: "pending_sync",
+          points,
+          nextStarredRepos,
+          detail: `已 Star《${starredRepo.name}》并确认完成，预计 5 分钟内到账`
+        };
+      }
+
+      // Star 已成功落库，但第三方核验可能短暂延迟：保持 pending_sync 并在 2.5 分钟回查闹钟中再补一次核验，避免同日重复 Star
+      const extraHint = lastErrCode ? `（${huaweiGrowCore.translateHarmonyStarError(lastErrCode).detail}）` : "";
+      return {
+        tag: "hm_star_case_repo",
+        status: "pending_sync",
+        points,
+        nextStarredRepos,
+        detail: `已 Star《${starredRepo.name}》，等待鸿蒙站稍后自动核验${extraHint}`
+      };
+    }
+  );
+
+  if (verifyOutcome?.redirectedToLogin) {
+    return {
+      tag: "hm_star_case_repo",
+      status: "need_login",
+      nextStarredRepos,
+      detail: `已 Star《${starredRepo.name}》，但华为云登录态失效，重新登录后将自动核验。`,
+      actionUrl: huaweiGrowCore.GROW_LOGIN_URL,
+      actionLabel: "去登录"
+    };
+  }
+  return verifyOutcome;
 }
 
 /* 优先零开销复用已打开的 AI 云原生标签页并实测验活，否则静默开启后台页清理死令牌并耐心等待 refresh / eui-session 完成 */
@@ -1502,6 +2056,9 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
           if (result.tag === "hm_daily_case_view" && Array.isArray(result.nextRecentIds)) {
             d.recentCaseIds.harmony = result.nextRecentIds;
           }
+          if (result.tag === "hm_star_case_repo" && Array.isArray(result.nextStarredRepos)) {
+            d.recentCaseIds.gitcodeStarred = result.nextStarredRepos;
+          }
           if (result.tag === "ai_native_daily_case" && Array.isArray(result.nextRecentIds)) {
             d.recentCaseIds.aidevbp = result.nextRecentIds;
           }
@@ -1541,6 +2098,18 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
             tag,
             status: "error",
             detail: err?.message || "鸿蒙案例浏览执行异常"
+          }));
+          await applyTaskResult(r);
+          return;
+        }
+        if (tag === "hm_star_case_repo") {
+          await markTaskRunning(tag, "正在启动鸿蒙案例仓 Star 任务…");
+          const r = await executeHarmonyStarCaseRepo(workingData.recentCaseIds.gitcodeStarred, text => {
+            void markTaskRunning(tag, text);
+          }).catch(err => ({
+            tag,
+            status: "error",
+            detail: err?.message || "鸿蒙案例仓 Star 执行异常"
           }));
           await applyTaskResult(r);
           return;
@@ -1718,6 +2287,20 @@ if (chrome.alarms?.onAlarm) {
 
     if (alarm?.name === huaweiGrowCore.HUAWEI_FOLLOWUP_ALARM_NAME) {
       loadHuaweiState().then(async ({ data }) => {
+        // 若鸿蒙 Star 任务已点 Star 但处于等待核验同步状态，回查前先在鸿蒙实践中心补发一次核验
+        const starTask = data.tasks?.hm_star_case_repo;
+        if (starTask?.runStatus === "pending_sync" && !starTask?.isFinish) {
+          await withSiteBridgeContext(
+            {
+              matchPattern: "https://harmonybp.developer.huaweicloud.com/*",
+              fallbackUrl: `${huaweiGrowCore.HARMONY_BASE}/#practice-tasks`,
+              allowCreateTab: true
+            },
+            async siteFetch => {
+              await triggerHarmonyStarVerifyCheck(siteFetch).catch(() => null);
+            }
+          ).catch(() => {});
+        }
         const res = await syncGrowStatus({ silent: true });
         if (!res?.ok || !res.data) return;
         const stillPending = huaweiGrowCore.DAILY_TASK_TAGS.some(
@@ -1747,7 +2330,11 @@ if (chrome.notifications?.onClicked) {
       ? huaweiGrowCore.GROW_LOGIN_URL
       : kind === "consent"
         ? huaweiGrowCore.DEVSPACE_TRIAL_URL
-        : huaweiGrowCore.GROW_HOME_URL;
+        : kind === "harmony"
+          ? `${huaweiGrowCore.HARMONY_BASE}/#practice-tasks`
+          : kind === "gitcode"
+            ? huaweiGrowCore.GITCODE_LOGIN_URL
+            : huaweiGrowCore.GROW_HOME_URL;
     void chrome.tabs.create({ url }).catch(() => {});
   });
 }
@@ -1896,7 +2483,7 @@ function handleHuaweiGrowMessage(message, respond) {
       ? huaweiGrowCore.GROW_LOGIN_URL
       : message.target === "devspace"
         ? huaweiGrowCore.DEVSPACE_TRIAL_URL
-        : (typeof message.url === "string" && /^https:\/\/[a-z0-9.-]*\.huaweicloud\.com\//i.test(message.url)
+        : (typeof message.url === "string" && /^https:\/\/(?:[a-z0-9.-]*\.)?(?:huaweicloud\.com|gitcode\.com|atomgit\.com)\//i.test(message.url)
             ? message.url
             : huaweiGrowCore.GROW_HOME_URL);
     chrome.tabs.create({ url: target })
