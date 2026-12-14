@@ -208,7 +208,9 @@ Chrome 会提示网页访问权限，因为播放器可能嵌在另一个域名�
    - **Windows 用户**双击运行 `updater\安装更新助手-Windows.cmd`。安装程序使用系统自带的 PowerShell 5.1，无需 Git、Node 或 Python。它会将助手安装到 `%LOCALAPPDATA%\QuietPlayChromeToolsUpdater`，为 Chrome、Edge、Brave 和 Chromium 写入当前用户的注册表项，并自动检查通信。看到「自检通过」和「安装成功」即可。
    - 从 v1.15.1 起，**在 Windows 上重新安装**时会跳过内容相同的文件。旧文件被占用时，安装程序会自动重试约 1 秒，仍被占用就改在 `standby` 子目录安装完整助手。若备用文件也被占用，会再创建独立目录。看到「自动切换到备用目录」时请等待安装完成，无需关闭浏览器或删除文件。助手通过通信自检并确认绑定当前扩展后，安装程序才会切换并核对浏览器注册项。
    - **macOS 用户**：双击运行 `updater/安装更新助手-macOS.command`（纯 macOS 系统自带工具，不触发 Xcode CLT 弹窗，自动注册 Chrome / Edge / Brave / Chromium 本地宿主目录）。
-   - 如需清理卸载，双击对应的 `updater\卸载更新助手-Windows.cmd` 或 `updater/卸载更新助手-macOS.command` 即可完整移除注册项与本地宿主目录；如日后移动了扩展文件夹位置，在新位置重新双击一次安装脚本即可重新绑定。
+   - **Linux 用户（含麒麟）**：在包含 `manifest.json` 的扩展根目录打开终端，运行 `bash updater/安装更新助手-Linux.sh`，不要加 `sudo`。需要系统 Python 3 和 rsync。看到「助手自检通过」和「安装成功」后，点击扩展左下角版本号 →「重新检测」，应显示「热更新助手已就绪（Linux）」及绑定目录。若仍显示旧版提示，先在扩展管理页重新加载扩展。
+   - Linux 助手默认安装到 `~/.local/share/QuietPlayChromeToolsUpdater`，在当前用户的 Chrome、Chromium、Edge、Brave 和奇安信浏览器默认用户数据目录下写入 `NativeMessagingHosts` 清单。使用自定义 `--user-data-dir` 或沙盒版浏览器时，默认注册路径可能不生效。
+   - **卸载或更换目录**：Linux 运行 `bash updater/卸载更新助手-Linux.sh`，Windows 或 macOS 双击相应的 `updater\卸载更新助手-Windows.cmd` 或 `updater/卸载更新助手-macOS.command`。移动扩展文件夹后，在新位置重新运行安装脚本即可绑定新目录。
 2. **日常热更新流程（`update-core.js` / `update-service.js` / `popup-update.js`）**：
    - **自动与手动双触发**：后台基于 `chrome.alarms` 每日自动静默检查一次更新（发现新版本时在侧栏底部版本号旁亮起提示红点并推送去重桌面通知，可在更新弹窗中自由开关）；点击弹窗侧栏底部版本号或「本站设置 → 版本与热更新」可随时手动检查。
    - **发布更新**时递增根目录 `manifest.json` 的 `version` 并将代码推送到 `master` 即可，无需同步其他分支或创建 Release。只在本地提交或只改代码而不升版，其他用户都不会收到新版提醒。
@@ -216,7 +218,7 @@ Chrome 会提示网页访问权限，因为播放器可能嵌在另一个域名�
    - **首次切换到 v1.15.2** 时，如果弹窗仍显示旧版本或提示后台未响应，请点击「重新加载扩展」，也可以打开 `chrome://extensions/`，找到「原页播放」并点击重新加载。若检测到旧版助手，在新版目录运行一次对应平台的安装脚本，再点击「重新检测」。旧版助手只支持之前的发布分支，重新检测不依赖 GitHub 网络。
    - **一键热更新与优雅降级**：已注册本地助手时点击「**立即热更新**」，本机助手自动下载新版源码 ZIP、校验 `manifest.json` 与扩展公钥一致性并安全覆盖本地扩展目录，完成后扩展自动调用 `chrome.runtime.reload()` 热重载生效（所有本地书架、地址簿、签到配置完整保留）；若未安装本地助手，按钮会自动降级为「**下载最新版 ZIP ↗**」并提供注册指引与 `chrome://extensions` 快捷入口。
 3. **安全与权限说明**：
-   - 本地更新宿主（`updater/host-win.ps1` / `updater/host-mac.sh`）仅从 `lynchONE/chromeTools` 的合法 Release Tag 或 `master` 分支拉取压缩包，拒绝外部指定的下载地址。
+   - 本地更新宿主（`updater/host-win.ps1` / `updater/host-mac.sh` / `updater/host-linux.py`）仅从 `lynchONE/chromeTools` 的合法 Release Tag 或 `master` 分支拉取压缩包，拒绝外部指定的下载地址。
    - 解压前严格拦截 **Zip Slip 路径穿越** 与异常符号链接；覆盖前先完整备份旧文件，同步过程异常自动回滚，并严格保护 `.git` / `.idea` / `.vscode` / `node_modules` 不被误删。
    - 权限新增 `nativeMessaging` 及 GitHub 只读域名 `https://api.github.com/*`、`https://raw.githubusercontent.com/*`。
 4. **面向所有 AI 的版本自动递增规则与 Git 提交兜底**：

@@ -82,6 +82,22 @@ async function main() {
     await page.reload();
     await page.locator(".quick-bar-stack #home-huawei-bar").waitFor();
 
+    if (process.platform === "linux") {
+      const setHelper = status => page.evaluate(status => chrome.storage.local.set({
+        "quiet-play:extension-update:data": {
+          lastCheckedAt: Date.now(), helper: { status, platform: "linux", checkedAt: Date.now() }
+        }
+      }), status);
+      await setHelper("not_installed");
+      await click("#sidebar-update-btn");
+      await page.locator("#update-guide-text").filter({ hasText: "终端" }).waitFor();
+      assert.equal(await page.locator("#update-script-path").innerText(), "bash updater/安装更新助手-Linux.sh");
+      await setHelper("ready");
+      await page.locator("#update-helper-title").filter({ hasText: "已就绪（Linux）" }).waitFor();
+      assert(await page.locator("#update-helper-guide").isHidden());
+      await click("#update-close-btn");
+    }
+
     // 模拟新弹窗仍连接旧后台，检查更新和重新检测都应给出可操作的重载提示。
     for (const action of ["check", "ping-helper"]) {
       await page.evaluate(action => {

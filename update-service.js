@@ -363,7 +363,7 @@ async function applyExtensionUpdate({ force = false } = {}) {
       return {
         ok: false,
         needHelper: true,
-        error: helper.detail || "未检测到本地热更新助手，请先双击运行一次注册脚本。",
+        error: helper.detail || "未检测到本地热更新助手，请先运行一次注册脚本。",
         currentVersion,
         platformOs: os,
         data,

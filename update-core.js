@@ -234,13 +234,13 @@
     if (/not found|cannot find|no such file/i.test(msg)) {
       return {
         status: "not_installed",
-        detail: "尚未注册本地热更新助手，请双击运行插件目录内的注册脚本（仅需一次）。"
+        detail: "尚未注册本地热更新助手，请运行插件目录内的注册脚本（仅需一次）。"
       };
     }
     if (/forbidden|not allowed|origin/i.test(msg)) {
       return {
         status: "forbidden",
-        detail: "扩展 ID 与更新助手注册配置不一致，请重新双击运行一次注册脚本。"
+        detail: "扩展 ID 与更新助手注册配置不一致，请重新运行一次注册脚本。"
       };
     }
     if (/exited|disconnected/i.test(msg)) {
@@ -257,6 +257,14 @@
 
   function installerHintForPlatform(osName) {
     const os = String(osName || "").toLowerCase();
+    if (os === "linux") {
+      return {
+        platform: "linux",
+        label: "Linux",
+        scriptPath: "updater/安装更新助手-Linux.sh",
+        uninstallPath: "updater/卸载更新助手-Linux.sh"
+      };
+    }
     if (os.includes("mac")) {
       return {
         platform: "macos",
@@ -329,7 +337,7 @@
       headline = `已是最新版本 v${curVer}`;
       subline = helperReady
         ? "本地热更新助手已就绪，发现新版本后可一键升级。"
-        : "如需日后一键热更新，可先双击运行一次本地注册脚本。";
+        : "如需日后一键热更新，可先运行一次本地注册脚本。";
     }
 
     return {
