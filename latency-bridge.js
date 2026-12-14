@@ -1,0 +1,200 @@
+/* 仅在后台创建的独角鲸云部署页执行选区、选机和站内延迟测试。 */
+(() => {
+  const core = latencyCore;
+  const onDeploy = () => location.origin === new URL(core.url).origin && /^\/deploy\/?$/.test(location.pathname);
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const text = el => el?.innerText?.trim() || "";
+  const buttons = root => [...root.querySelectorAll("button")];
+  const button = (root, label) => buttons(root).find(b => text(b) === label);
+  const selected = b => b?.getAttribute("aria-pressed") === "true" || b?.classList.contains("border-blue-600");
+  const heading = name => [...document.querySelectorAll("h3")].find(h => text(h) === name);
+  const panel = () => heading("选择配置")?.closest("section");
+  const search = () => document.querySelector('input[placeholder*="搜索母鸡"]');
+  const regions = () => [...document.querySelectorAll('button[id^="region-"]')];
+  const regionButton = code => regions().find(b => b.id === "region-" + code);
+  const error = message => { throw new Error(message); };
+  function setInput(input, value) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function checkSite() {
+    if (!onDeploy() || document.querySelector('input[type="password"]')) error("请先在独角鲸云登录，再重新测试。");
+    const notice = [...document.querySelectorAll('[role="alert"],[data-sonner-toast]')].map(text).join(" ");
+    if (/请先登录|登录过期|请重新登录/.test(notice)) error("登录已失效，请先登录独角鲸云。");
+    if (/频繁|限流|稍后再试|请求过多|人机验证|验证码|次数已达/.test(notice)) error("站点要求验证或限制了测试频率，本轮已停止。");
+  }
+
+  async function wait(read, message, timeout = 10000) {
+    const end = Date.now() + timeout;
+    do {
+      checkSite();
+      const value = read();
+      if (value) return value;
+      await sleep(150);
+    } while (Date.now() < end);
+    error(message);
+  }
+
+  // 使用站点的搜索框缩小地区范围，再独立校验名称与标签，避免命中无关套餐或描述。
+  async function filter(word) {
+    const input = await wait(search, "未找到搜索框，请确认已登录且部署页使用中文。", 18000);
+    if (input.value !== word) {
+      setInput(input, word);
+      await sleep(400);
+    }
+    await wait(() => regions().length || document.body.innerText.includes("没有找到相关地区"), "地区列表加载超时。");
+  }
+
+  function cards(region) {
+    // 选机列表与右侧套餐都使用 h4，限定在「选择母鸡」的列表内。
+    const root = heading("选择母鸡")?.parentElement?.parentElement?.parentElement;
+    if (!root) return [];
+    const items = [];
+    for (const title of root.querySelectorAll("button h4")) {
+      const b = title.closest("button");
+      const seller = [...b.querySelectorAll("span")].map(text).find(t => /^#[0-9a-f]{8}$/i.test(t));
+      if (!seller || !text(title) || b.disabled) continue;
+      const name = text(title).slice(0, 150);
+      const tags = [...b.querySelectorAll("div.inline-flex")].filter(d => !d.querySelector("button,h4"))
+        .map(text).join(" ").slice(0, 300);
+      const id = JSON.stringify([region, seller, name]);
+      items.push({ b, host: { name, seller, tags, id, region } });
+    }
+    return items;
+  }
+
+  async function chooseRegion(code) {
+    const b = regionButton(code);
+    if (!b || b.disabled) return [];
+    if (!selected(b)) {
+      b.click();
+      await wait(() => selected(regionButton(code)), "未能切换到地区 " + code);
+      await sleep(250);
+    }
+    await wait(() => cards(code).length || document.body.innerText.includes("该区域暂无可用的母鸡"), "机器列表未加载，请检查站点语言或登录状态。");
+    return cards(code);
+  }
+
+  async function discover(cfg) {
+    const found = new Map();
+    for (const word of cfg.keywords) {
+      await filter(word);
+      const codes = regions().map(b => b.id.slice(7));
+      for (const code of codes) {
+        const list = await chooseRegion(code);
+        for (const { host } of list) {
+          if (core.matches(host, cfg) && core.clean(host.name + " " + host.tags).includes(word)) {
+            if (!found.has(host.id)) found.set(host.id, { ...host, word });
+            if (found.size >= cfg.limit) return [...found.values()];
+          }
+        }
+      }
+    }
+    return [...found.values()];
+  }
+
+  function probeButtons(box) {
+    // 「常用」与地区组中会重复展示同一线路，每条只操作一次。
+    const groups = box.firstElementChild;
+    return new Map(buttons(groups).map(b => [text(b), b]).filter(([name]) => name));
+  }
+
+  function results(box, probes) {
+    const values = {};
+    const grid = box.lastElementChild;
+    if (!grid || grid.querySelector("button,input")) return values;
+    for (const row of grid.children) {
+      const name = text(row.firstElementChild);
+      if (!probes.includes(name) || row.children.length < 2) continue;
+      const raw = text(row.lastElementChild);
+      const parsed = core.reading(raw);
+      if (parsed || /失败|超时|不可达|无响应|丢包\s*100%|timeout|error|^--$/i.test(raw)) values[name] = parsed;
+    }
+    return values;
+  }
+
+  async function measure(host, cfg) {
+    if (!core.matches(host, cfg)) error("机器不再匹配关键词。");
+    await filter(host.word);
+    const list = (await chooseRegion(host.region)).filter(item => item.host.id === host.id && core.matches(item.host, cfg));
+    if (list.length !== 1) return { skip: "机器下架或同名机器无法区分" };
+    if (!selected(list[0].b)) list[0].b.click();
+    const correct = () => selected(regionButton(host.region)) && cards(host.region).some(x => x.host.id === host.id && selected(x.b))
+      && panel()?.innerText.includes(host.seller);
+    await wait(correct, "选中机器与配置不一致，已停止。");
+    const section = panel();
+    const open = button(section, "测试延迟");
+    if (open && !open.disabled) open.click();
+    if (!open && !button(section, "开始测试")) return { skip: "站点未提供测试入口" };
+    const trigger = await wait(() => button(section, "开始测试"), "未找到站内测试面板。");
+    const box = trigger.parentElement.parentElement;
+    const custom = box.querySelector('input[placeholder*="自定义代码"]');
+    if (custom?.value) setInput(custom, "");
+    const choices = probeButtons(box);
+    if (cfg.probes.some(p => !choices.has(p))) error("部分线路不可用，请核对部署页的探测点。");
+    // 先取消站点预选的额外线路，再逐个补选，绝不点击套餐、收藏或部署按钮。
+    for (const want of [false, true]) {
+      for (const name of choices.keys()) {
+        const b = probeButtons(box).get(name);
+        if (cfg.probes.includes(name) !== want || Boolean(selected(b)) === want) continue;
+        if (!b || b.disabled || !core.probes.includes(name)) error("无法确认站点的线路选项，已停止。");
+        b.click();
+        await wait(() => Boolean(selected(probeButtons(box).get(name))) === want, "线路选择未生效。", 3000);
+      }
+    }
+    const checked = [...probeButtons(box)].filter(([, b]) => selected(b)).map(([name]) => name);
+    const start = button(box, "开始测试");
+    if (checked.length !== cfg.probes.length || !checked.every(p => cfg.probes.includes(p)) ||
+        !correct() || !start?.isConnected || start.disabled || custom?.value) error("无法确认测试目标或线路。");
+    const old = JSON.stringify(results(box, cfg.probes));
+    let changed = old === "{}";
+    start.click();
+    const deadline = Date.now() + cfg.timeout * 1000;
+    do {
+      await sleep(300);
+      checkSite();
+      if (!box.isConnected || !correct()) error("部署页选择已改变，本轮停止。");
+      if (/测试过于频繁|操作频繁|稍后再试|次数已达|人机验证/.test(text(box))) error("站点暂时限制了测试，本轮已停止。");
+      const ready = button(box, "开始测试");
+      const values = results(box, cfg.probes);
+      if (!ready || ready.disabled || JSON.stringify(values) !== old) changed = true;
+      if (changed && ready && !ready.disabled && cfg.probes.every(p => Object.hasOwn(values, p))) return { values };
+    } while (Date.now() < deadline);
+    const partial = changed ? results(box, cfg.probes) : {};
+    return { timedOut: true, values: Object.fromEntries(cfg.probes.map(p => [p, partial[p] || null])) };
+  }
+
+  chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+    if (sender.id !== chrome.runtime.id || !location.hash.startsWith("#qp-latency-")) return;
+    if (msg?.type === "quiet-play:latency-ready") {
+      respond(onDeploy());
+      return;
+    }
+    if (msg?.type !== "quiet-play:latency-worker") return;
+    (async () => {
+      checkSite();
+      const cfg = core.config(msg.config);
+      if (msg.action === "discover") return { hosts: await discover(cfg) };
+      if (msg.action === "measure") return measure(msg.host, cfg);
+      error("未知测速操作。");
+    })().then(respond, e => respond({ error: e.message }));
+    return true;
+  });
+
+  // 支持从站点的其他页面通过前端路由进入部署页。
+  function mount() {
+    if (!onDeploy() || location.hash.startsWith("#qp-latency-") || document.getElementById("qp-latency-open")) return;
+    const title = [...document.querySelectorAll("h2")].find(el => text(el) === "新建实例");
+    if (!title) return;
+    const link = document.createElement("button");
+    link.id = "qp-latency-open";
+    link.type = "button";
+    link.textContent = "延迟榜";
+    link.style.cssText = "margin-left:12px;padding:5px 12px;font-size:13px;font-weight:600;color:white;background:#2563eb;border-radius:8px;vertical-align:middle;cursor:pointer";
+    link.addEventListener("click", () => chrome.runtime.sendMessage({ type: "quiet-play:latency-open" }));
+    title.append(link);
+  }
+  mount();
+  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+})();

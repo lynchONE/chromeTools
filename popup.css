@@ -132,10 +132,16 @@ h1 { margin: 0; font-size: 16px; letter-spacing: .4px; }
 }
 
 .sidebar-update.has-update {
+  padding: 0 8px;
+  gap: 6px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   font-weight: 600;
 }
+
+.sidebar-update.has-update svg { display: none; }
+.sidebar-update.has-update .nav-dot { order: -1; }
+.sidebar-update.has-update:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 
 .sidebar-update svg {
   width: 16px;
@@ -1758,6 +1764,17 @@ summary.hw-task-top:hover .hw-task-name { color: var(--accent-strong); }
 }
 
 /* ===== 版本检查与热更新对话框 ===== */
+.upd-setting-card .hw-mini-btn.has-update {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+
+.upd-setting-card .hw-mini-btn.has-update:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
 .upd-setting-card {
   display: flex;
   align-items: center;

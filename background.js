@@ -2,6 +2,7 @@ importScripts("sites.js", "ad-rules.js", "request-signals.js", "subtitle-data.js
 importScripts("site-checkin-core.js", "site-checkin-service.js");
 importScripts("github-repos-core.js");
 importScripts("update-core.js", "update-service.js");
+importScripts("latency-core.js", "latency-service.js");
 
 chrome.storage.local.remove("subtitleSpeechLanguage").catch(() => {});
 

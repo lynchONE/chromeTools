@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>独角鲸云延迟榜 · 原页播放</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="latency.css">
+  <script src="latency-core.js" defer></script>
+  <script src="latency.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap bar">
+      <img class="brand-mark" src="icons/icon.svg" alt="" width="32" height="32">
+      <strong>原页播放</strong><span class="divider"></span><span>独角鲸云</span>
+      <a class="push" href="https://dash.fuckip.me/deploy" target="_blank" rel="noopener">打开部署页 ↗</a>
+      <button class="appearance-toggle" data-appearance-toggle></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="bar intro">
+      <div><h1>机器延迟榜</h1><p id="schedule">手动测试 · 自动计划未开启</p></div>
+      <div class="bar push actions">
+        <button id="preview">预览匹配</button>
+        <button id="run" class="primary">立即测试</button>
+        <button id="stop" class="stop" hidden>停止测试</button>
+      </div>
+    </div>
+    <div class="layout">
+      <form id="settings" class="card">
+        <fieldset id="fields">
+          <section>
+            <h2>筛选机器</h2>
+            <label>包含关键词<input name="keywords" placeholder="例如 甲骨文，香港，IIJ" maxlength="610" required></label>
+            <p>按名称或标签匹配，逗号分隔，命中任意一个即可。留空不测试。</p>
+            <label>排除关键词<input name="exclude" placeholder="可选，例如 测试机，月抛" maxlength="610"></label>
+            <div class="bar row"><strong>探测线路</strong><button type="button" class="text push" id="choose">选择线路</button></div>
+            <div class="chips" id="picked"></div>
+          </section>
+          <section>
+            <div class="bar"><h2>定时测试</h2><input type="checkbox" name="enabled" class="push" role="switch" aria-label="启用定时测试"></div>
+            <div class="times">
+              <label>早上<input type="time" name="early" required></label>
+              <label>中午<input type="time" name="noon" required></label>
+              <label>晚上<input type="time" name="late" required></label>
+            </div>
+            <p>按北京时间执行。浏览器恢复运行后，1 小时内可补测最近一档。</p>
+          </section>
+          <section>
+            <h2>测试参数</h2>
+            <div class="params">
+              <label>每轮上限（台）<input type="number" name="limit" min="1" max="30" required></label>
+              <label>并发数（1–4）<input type="number" name="concurrency" min="1" max="4" required></label>
+              <label>单机超时（秒）<input type="number" name="timeout" min="10" max="120" required></label>
+              <label>同路间隔（秒）<input type="number" name="interval" min="1" max="60" required></label>
+            </div>
+            <label><span class="bar">评分权重 <output class="push" id="weights"></output></span>
+              <input type="range" name="weight" min="10" max="90" step="5">
+            </label>
+            <button type="submit" id="save">保存配置</button>
+            <p>预览不会修改配置。立即测试会保存当前参数。请先登录中文部署页，任务使用独立后台标签页，不会创建实例。</p>
+          </section>
+        </fieldset>
+      </form>
+      <div class="results">
+        <div class="card run-info">
+          <div class="bar">
+            <span class="signal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span>
+            <div><strong id="status" role="status"></strong><p id="meta"></p></div>
+          </div>
+          <progress hidden id="progress"></progress>
+          <details id="matched" hidden><summary></summary><div id="hosts"></div></details>
+        </div>
+        <section class="card board">
+          <div class="bar board-head">
+            <h2>综合排名</h2><span id="count"></span>
+            <select id="probe" class="push" aria-label="按线路筛选"></select>
+            <select id="period" aria-label="统计周期">
+              <option value="1">今天</option><option value="7" selected>近 7 天</option><option value="14">近 14 天</option>
+            </select>
+          </div>
+          <div id="table-wrap" hidden>
+            <table>
+              <thead><tr><th>排名</th><th>机器 / 地区</th><th>平均延迟</th><th>波动</th><th>丢包率</th><th>样本</th><th>综合分</th></tr></thead>
+              <tbody id="ranking"></tbody>
+            </table>
+          </div>
+          <div id="empty">
+            <svg viewBox="0 0 152 90" width="152" height="90" fill="none" aria-hidden="true">
+              <rect x="24" y="6" width="104" height="74" rx="14" fill="var(--accent-soft)"/>
+              <path d="M43 23h66M43 45h66M43 65h66M54 18v53M76 18v53M98 18v53" stroke="var(--accent-border)" stroke-dasharray="3 4"/>
+              <path d="M12 52h34l13-18 15 28 17-40 13 30h34" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="138" cy="52" r="5" fill="var(--accent)"/>
+            </svg>
+            <h3>等待第一轮测速</h3>
+            <p>填写关键词并预览匹配的机器，再点击「立即测试」。</p>
+          </div>
+          <p class="foot">点击机器名称查看早、中、晚和各条线路的实测结果。仅统计当前关键词和线路匹配的样本。</p>
+        </section>
+        <details class="card help">
+          <summary>排名如何计算？</summary>
+          <p>分数越高越好。延迟分为 100 × 100 ÷（100 + 平均延迟），稳定分为（100 − 丢包百分比）× 40 ÷（40 + 波动）。延迟与波动均以毫秒计，波动取同一线路多次测试的标准差，再对线路求平均。</p>
+          <p>两项按左侧权重相加，再乘以有成功样本的线路比例。超时按该线路丢包 100% 计，尚无重复样本时稳定分暂按一半计算。全部失败的机器不参与排名。记录仅保存在本机，榜单最多读取近 14 天的 1800 条机器样本。</p>
+        </details>
+      </div>
+    </div>
+  </main>
+  <dialog id="lines" aria-labelledby="line-title">
+    <div class="bar"><h2 id="line-title">选择探测线路</h2><button class="text push" id="domestic">仅选国内三网</button></div>
+    <div id="line-list"></div>
+    <div class="bar"><span id="line-count"></span><button class="push" id="cancel">取消</button><button class="primary" id="confirm">确定</button></div>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

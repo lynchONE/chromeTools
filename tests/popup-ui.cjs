@@ -82,6 +82,41 @@ async function main() {
     await page.reload();
     await page.locator(".quick-bar-stack #home-huawei-bar").waitFor();
 
+    // 模拟后台发现更新，两个入口应同步提示，点击只打开详情。
+    const setVersion = (latestVersion, status) => worker.evaluate(({ latestVersion, status }) => {
+      const now = Date.now();
+      return chrome.storage.local.set({
+        "quiet-play:extension-update:data": {
+          latestVersion, lastCheckedAt: now, helper: { status, checkedAt: now, platform: "windows" }
+        }
+      });
+    }, { latestVersion, status });
+    const sidebar = page.locator("#sidebar-update-btn");
+    const settings = page.locator("#purify-open-update");
+    const current = await worker.evaluate(() => chrome.runtime.getManifest().version);
+    await setVersion("99.1.2", "not_installed");
+    await sidebar.filter({ hasText: "有新版本可更新" }).waitFor();
+    assert(await page.locator("#sidebar-update-dot").isVisible());
+    assert.match(await sidebar.getAttribute("title"), /99\.1\.2/);
+    assert(await page.locator("#sidebar-update-ver").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await sidebar.click();
+    assert.match(await page.locator("#update-primary-btn").innerText(), /下载最新版/);
+    await click("#update-close-btn");
+    await setVersion("99.1.2", "ready");
+    await click('.nav-item[data-tab="purify"]');
+    await settings.filter({ hasText: "有新版本可更新" }).waitFor();
+    await settings.click();
+    await page.locator("#update-primary-btn").filter({ hasText: "立即热更新至 v99.1.2" }).waitFor();
+    await click("#update-close-btn");
+    for (const version of [current, "0.0.1"]) {
+      await setVersion(version, "ready");
+      await sidebar.filter({ hasText: "v" + current }).waitFor();
+      assert(await page.locator("#sidebar-update-dot").isHidden());
+      assert.equal(await settings.innerText(), "检查更新");
+      assert.equal(await page.locator(".has-update:is(#sidebar-update-btn, #purify-open-update)").count(), 0);
+    }
+    await click(".back-home");
+
     // 模拟新弹窗仍连接旧后台，检查更新和重新检测都应给出可操作的重载提示。
     for (const action of ["check", "ping-helper"]) {
       await page.evaluate(action => {
