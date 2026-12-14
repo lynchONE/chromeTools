@@ -205,7 +205,8 @@ Chrome 会提示网页访问权限，因为播放器可能嵌在另一个域名�
 
 1. **首次安装（仅需操作一次，无需管理员权限）**：
    - 解压本文件夹并在 `chrome://extensions` 中「加载已解压的扩展程序」。
-   - **Windows 用户**：双击运行 `updater\安装更新助手-Windows.cmd`（纯系统自带 PowerShell 5.1+，零 Git/Node/Python 依赖，自动为 Chrome / Edge / Brave / Chromium 写入当前用户 `HKCU` 注册表项并部署宿主至 `%LOCALAPPDATA%\QuietPlayChromeToolsUpdater` 规避文件锁）。
+   - **Windows 用户**双击运行 `updater\安装更新助手-Windows.cmd`。安装程序使用系统自带的 PowerShell 5.1，无需 Git、Node 或 Python。它会将助手安装到 `%LOCALAPPDATA%\QuietPlayChromeToolsUpdater`，为 Chrome、Edge、Brave 和 Chromium 写入当前用户的注册表项，并自动检查通信。看到「自检通过」和「安装成功」即可。
+   - 从 v1.15.1 起，**在 Windows 上重新安装**时会跳过内容相同的文件。旧文件被占用时，安装程序会自动重试约 1 秒，仍被占用就改在 `standby` 子目录安装完整助手。若备用文件也被占用，会再创建独立目录。看到「自动切换到备用目录」时请等待安装完成，无需关闭浏览器或删除文件。助手通过通信自检并确认绑定当前扩展后，安装程序才会切换并核对浏览器注册项。
    - **macOS 用户**：双击运行 `updater/安装更新助手-macOS.command`（纯 macOS 系统自带工具，不触发 Xcode CLT 弹窗，自动注册 Chrome / Edge / Brave / Chromium 本地宿主目录）。
    - 如需清理卸载，双击对应的 `updater\卸载更新助手-Windows.cmd` 或 `updater/卸载更新助手-macOS.command` 即可完整移除注册项与本地宿主目录；如日后移动了扩展文件夹位置，在新位置重新双击一次安装脚本即可重新绑定。
 2. **日常热更新流程（`update-core.js` / `update-service.js` / `popup-update.js`）**：

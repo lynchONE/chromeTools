@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -278,7 +278,7 @@ async function runWindowsHostProtocolTests() {
     assert.equal(badAction.ok, false);
     assert.match(badAction.error, /不支持/);
 
-    // H3：验证 Zip Slip 恶意压缩包防护与目录覆盖保护 .git（调用独立 PowerShell 验证核心函数）
+    // H3：在临时目录中验证解压、同步和安装写入，不修改本机注册表
     const psTestScript = path.join(tmpDir, "verify-sync.ps1");
     await fsp.writeFile(psTestScript, "\uFEFF" + `
 $ErrorActionPreference = "Stop"
@@ -326,6 +326,45 @@ if (Test-Path (Join-Path $extRoot "old-removed.js")) { throw "已移除旧文件
 if (-not (Test-Path (Join-Path $extRoot "new-feature.js"))) { throw "新文件未写入" }
 $ver = (Get-Content (Join-Path $extRoot "manifest.json") -Raw | ConvertFrom-Json).version
 if ($ver -ne "1.16.0") { throw "版本号未更新: $ver" }
+
+# 3) 只加载安装器的写入函数，使用真实的 Windows 文件锁。
+$installer = '${path.join(__dirname, "..", "updater", "install-win.ps1").replace(/'/g, "''")}'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref]$null, [ref]$null)
+$func = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-HelperFile' }, $false)
+. ([scriptblock]::Create($func.Extent.Text))
+$target = Join-Path $PSScriptRoot "助手清单.json"
+$old = [Text.Encoding]::UTF8.GetBytes('{"version":1}')
+$new = [Text.Encoding]::UTF8.GetBytes('{"version":2}')
+Install-HelperFile $target $old
+
+# 在第一次重试时释放读锁，无需依赖系统调度时序。
+$script:retries = 0
+function Start-Sleep([int]$Milliseconds) {
+  $script:retries++
+  if ($script:retries -eq 1) { $reader.Dispose() }
+}
+$reader = [IO.File]::OpenRead($target)
+try {
+  Install-HelperFile $target $old
+  if ($retries -ne 0) { throw "清单未变时不应尝试覆盖" }
+  Install-HelperFile $target $new
+  if ($retries -ne 1 -or [IO.File]::ReadAllText($target) -ne '{"version":2}') {
+    throw "读锁释放后应自动完成替换"
+  }
+} finally { $reader.Dispose() }
+
+# 分别阻止替换和读取，验证重试耗尽后原文件完好且未留下临时文件。
+foreach ($share in 'Read', 'None') {
+  $lock = [IO.File]::Open($target, 'Open', 'Read', $share)
+  try {
+    Install-HelperFile $target $old
+    throw "持续占用时不应报告安装成功"
+  } catch {
+    if ($_.Exception.Message -notmatch '仍被占用.*助手清单.json') { throw }
+  } finally { $lock.Dispose() }
+  if ([IO.File]::ReadAllText($target) -ne '{"version":2}') { throw "重试失败时应保留原清单" }
+  if (Get-ChildItem -LiteralPath $PSScriptRoot -Filter "*.tmp") { throw "安装临时文件未清理" }
+}
 Write-Output "SYNC_AND_ZIPSLIP_OK"
 `, "utf8");
 
@@ -339,11 +378,69 @@ Write-Output "SYNC_AND_ZIPSLIP_OK"
       p.stdout.on("data", d => { out += d.toString("utf8"); });
       p.stderr.on("data", d => { err += d.toString("utf8"); });
       p.on("close", code => {
-        if (code !== 0) reject(new Error(`PowerShell 安全与同步测试失败 (code=${code}): ${err} ${out}`));
+        if (code !== 0) reject(new Error(`PowerShell 安全、同步与安装测试失败 (code=${code}): ${err} ${out}`));
         else resolve(out.trim());
       });
     });
     assert.match(psOut, /SYNC_AND_ZIPSLIP_OK/);
+
+    // H4：从实际双击入口运行，覆盖 chcp 65001 下自检消息头误带 BOM 的情况。
+    // 在临时副本中禁用注册表写入，并将助手安装目录隔离到临时目录。
+    const installerDir = path.join(fakeExtDir, "updater");
+    const entry = "安装更新助手-Windows.cmd";
+    await fsp.mkdir(installerDir);
+    for (const name of [entry, "host-win.cmd", "host-win.ps1"]) {
+      await fsp.copyFile(path.join(__dirname, "..", "updater", name), path.join(installerDir, name));
+    }
+    const installer = await fsp.readFile(path.join(__dirname, "..", "updater", "install-win.ps1"), "utf8");
+    const isolated = installer.replace(/^\$REG_ROOTS = @\([\s\S]*?^\)/m, "$REG_ROOTS = @()");
+    assert.doesNotMatch(isolated, /HKCU:/i, "测试副本不能包含真实注册表路径");
+    await fsp.writeFile(path.join(installerDir, "install-win.ps1"), isolated);
+    const output = execFileSync("cmd.exe", ["/d", "/c", entry], {
+      cwd: installerDir, env: { ...process.env, LOCALAPPDATA: tmpDir },
+      input: "\r\n", encoding: "utf8", windowsHide: true, timeout: 20000
+    });
+    assert.match(output, /自检通过！.*已绑定扩展 v1\.15\.0/);
+    const nativeManifest = path.join(tmpDir, "QuietPlayChromeToolsUpdater", core.NATIVE_HOST_NAME + ".json");
+    const installed = JSON.parse(await fsp.readFile(nativeManifest, "utf8"));
+    assert.deepEqual(installed.allowed_origins, [`chrome-extension://${core.FIXED_EXTENSION_ID}/`]);
+
+    // H5：直到安装和通信自检结束才释放锁。先锁原始清单，再同时锁住备用宿主。
+    const installWithLocks = files => {
+      const command = `
+        $ErrorActionPreference = "Stop"
+        $locks = @()
+        try {
+          foreach ($file in (ConvertFrom-Json $env:LOCK_FILES)) {
+            $locks += [IO.File]::Open($file, 'Open', 'Read', 'None')
+          }
+          & .\\install-win.ps1
+          exit $LASTEXITCODE
+        } finally {
+          foreach ($lock in $locks) { $lock.Dispose() }
+        }`;
+      const log = execFileSync("powershell.exe", [
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command
+      ], {
+        cwd: installerDir, encoding: "utf8", windowsHide: true, timeout: 20000,
+        env: { ...process.env, LOCALAPPDATA: tmpDir, LOCK_FILES: JSON.stringify(files) }
+      });
+      assert.match(log, /自动切换到备用目录/);
+      assert.match(log, /自检通过！.*已绑定扩展 v1\.15\.0/);
+      assert.match(log, /安装成功！/);
+      const file = log.match(/助手清单：([^\r\n]+)/)[1];
+      const config = JSON.parse(fs.readFileSync(file, "utf8"));
+      assert.deepEqual(config.allowed_origins, installed.allowed_origins);
+      assert.equal(config.path, path.join(path.dirname(file), "host-win.cmd"));
+      return path.dirname(file);
+    };
+    const root = path.dirname(nativeManifest);
+    const standby = installWithLocks([nativeManifest]);
+    assert.equal(standby, path.join(root, "standby"));
+    const independent = installWithLocks([nativeManifest, path.join(standby, "host-win.ps1")]);
+    assert.equal(path.dirname(independent), root);
+    assert.match(path.basename(independent), /^standby-[a-f0-9]{32}$/);
+    assert.deepEqual(JSON.parse(await fsp.readFile(nativeManifest, "utf8")), installed);
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
   }
@@ -370,7 +467,6 @@ async function runVersionBumpAndHookTests() {
 
   // 2. 在隔离临时 Git 仓库中端到端实测 .githooks/pre-commit 自动兜底
   const tmpRepo = await fsp.mkdtemp(path.join(os.tmpdir(), "qp-bump-hook-test-"));
-  const { execFileSync } = require("node:child_process");
   const git = (args, extraEnv = {}) => execFileSync("git", args, {
     cwd: tmpRepo,
     encoding: "utf8",

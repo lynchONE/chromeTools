@@ -38,6 +38,51 @@ function Compute-ExtensionIdFromKey([string]$keyBase64) {
   }
 }
 
+function Install-HelperFile([string]$Path, [byte[]]$Content) {
+  # 浏览器可能正在读取宿主清单。内容相同时无需写权限，变更时在同目录写好再替换。
+  $tempPath = "$Path.$([Guid]::NewGuid().ToString('N')).tmp"
+  $prepared = $false
+  try {
+    for ($attempt = 0; ; $attempt++) {
+      try {
+        $exists = [IO.File]::Exists($Path)
+        if ($exists -and [Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($Path), $Content)) {
+          return
+        }
+        if (-not $prepared) {
+          [IO.File]::WriteAllBytes($tempPath, $Content)
+          $prepared = $true
+        }
+        if ($exists) {
+          # Windows PowerShell 5.1 会把普通 $null 转为空字符串，此处需要真正的空备份路径。
+          [IO.File]::Replace($tempPath, $Path, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+          [IO.File]::Move($tempPath, $Path)
+        }
+        return
+      } catch {
+        $cause = $_.Exception.GetBaseException()
+        $code = $cause.HResult -band 0xffff
+        # 32/33 为共享冲突或文件锁，80/183 表示另一安装进程已先创建了文件。
+        if ($code -notin 32, 33, 80, 183) {
+          throw "无法安装文件「$Path」：$($cause.Message)"
+        }
+        if ($attempt -ge 4) {
+          throw "文件仍被占用：$Path"
+        }
+        if ($attempt -eq 0) {
+          Write-Host "文件正在使用，正在自动重试：$Path" -ForegroundColor Yellow
+        }
+        Start-Sleep -Milliseconds 250
+      }
+    }
+  } finally {
+    if ([IO.File]::Exists($tempPath)) {
+      Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
 if ($Uninstall) {
   Write-Host "正在卸载「原页播放」本地热更新助手..." -ForegroundColor Yellow
   foreach ($regPath in $REG_ROOTS) {
@@ -74,71 +119,117 @@ Write-Host "当前版本：v$extVersion"
 Write-Host "扩展 ID ：$extId"
 Write-Host ""
 
-[System.IO.Directory]::CreateDirectory($INSTALL_DIR) | Out-Null
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
-Copy-Item -LiteralPath (Join-Path $scriptDir "host-win.cmd") -Destination (Join-Path $INSTALL_DIR "host-win.cmd") -Force
-Copy-Item -LiteralPath (Join-Path $scriptDir "host-win.ps1") -Destination (Join-Path $INSTALL_DIR "host-win.ps1") -Force
-[System.IO.File]::WriteAllText((Join-Path $INSTALL_DIR "ext-dir.txt"), $extDir, $utf8NoBom)
+function Install-Helper([string]$targetDir) {
+  [IO.Directory]::CreateDirectory($targetDir) | Out-Null
+  $hostCmdPath = Join-Path $targetDir "host-win.cmd"
+  $hostManifestPath = Join-Path $targetDir "$HOST_NAME.json"
+  $hostManifest = [ordered]@{
+    name = $HOST_NAME
+    description = "原页播放 Chrome 扩展本地一键热更新助手"
+    path = $hostCmdPath
+    type = "stdio"
+    allowed_origins = @("chrome-extension://$extId/")
+  }
+  $hostManifestJson = $hostManifest | ConvertTo-Json -Depth 4
+  Install-HelperFile $hostManifestPath ($utf8NoBom.GetBytes($hostManifestJson))
+  foreach ($name in @("host-win.cmd", "host-win.ps1")) {
+    Install-HelperFile (Join-Path $targetDir $name) ([IO.File]::ReadAllBytes((Join-Path $scriptDir $name)))
+  }
+  Install-HelperFile (Join-Path $targetDir "ext-dir.txt") ($utf8NoBom.GetBytes($extDir))
 
-$hostCmdPath = Join-Path $INSTALL_DIR "host-win.cmd"
-$hostManifestPath = Join-Path $INSTALL_DIR "$HOST_NAME.json"
-$hostManifest = [ordered]@{
-  name = $HOST_NAME
-  description = "原页播放 Chrome 扩展本地一键热更新助手"
-  path = $hostCmdPath
-  type = "stdio"
-  allowed_origins = @("chrome-extension://$extId/")
+  Write-Host "正在进行更新助手通信自检..." -ForegroundColor Cyan
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $hostCmdPath
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.CreateNoWindow = $true
+  # Windows PowerShell 5.1 从控制台继承子进程输入编码。chcp 65001 下必须去掉
+  # UTF-8 BOM，否则 StandardInput 会在四字节消息长度之前写入 EF BB BF。
+  $previousEncoding = [Console]::InputEncoding
+  try {
+    [Console]::InputEncoding = $utf8NoBom
+    $proc = [System.Diagnostics.Process]::Start($psi)
+  } finally {
+    [Console]::InputEncoding = $previousEncoding
+  }
+  try {
+    $pingBytes = $utf8NoBom.GetBytes('{"action":"ping"}')
+    $lenBytes = [BitConverter]::GetBytes([uint32]$pingBytes.Length)
+    $proc.StandardInput.BaseStream.Write($lenBytes, 0, 4)
+    $proc.StandardInput.BaseStream.Write($pingBytes, 0, $pingBytes.Length)
+    $proc.StandardInput.BaseStream.Flush()
+    $proc.StandardInput.Close()
+
+    if (-not $proc.WaitForExit(10000)) {
+      throw "等待助手自检响应超时。"
+    }
+    $outStream = $proc.StandardOutput.BaseStream
+    $respLenBytes = New-Object byte[] 4
+    $got = $outStream.Read($respLenBytes, 0, 4)
+    if ($got -ne 4) {
+      throw "自检未读取到助手响应长度头。"
+    }
+    $respLen = [BitConverter]::ToUInt32($respLenBytes, 0)
+    $respBytes = New-Object byte[] $respLen
+    $off = 0
+    while ($off -lt $respLen) {
+      $r = $outStream.Read($respBytes, $off, $respLen - $off)
+      if ($r -le 0) { break }
+      $off += $r
+    }
+    $respObj = ($utf8NoBom.GetString($respBytes)) | ConvertFrom-Json
+    if (-not $respObj.ok) {
+      throw "助手自检返回异常：$($respObj.error)"
+    }
+    if ($respObj.extDir -ne $extDir -or $respObj.installedVersion -ne $extVersion) {
+      throw "助手绑定的扩展目录或版本与当前安装不一致。"
+    }
+    Write-Host "自检通过！助手版本 v$($respObj.hostVersion)，已绑定扩展 v$($respObj.installedVersion)。" -ForegroundColor Green
+  } finally {
+    $proc.Dispose()
+  }
+  return $hostManifestPath
 }
-$hostManifestJson = $hostManifest | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText($hostManifestPath, $hostManifestJson, $utf8NoBom)
 
-foreach ($regPath in $REG_ROOTS) {
-  New-Item -Path $regPath -Force | Out-Null
-  Set-ItemProperty -Path $regPath -Name "(default)" -Value $hostManifestPath
+# 旧文件持续占用时整套切换，避免新清单仍指向被锁住的旧宿主。
+# 优先复用备用目录，两个目录都不可用时再分配独立目录。
+$targets = @(
+  $INSTALL_DIR
+  (Join-Path $INSTALL_DIR "standby")
+  (Join-Path $INSTALL_DIR ("standby-" + [Guid]::NewGuid().ToString("N")))
+)
+foreach ($targetDir in $targets) {
+  try {
+    $hostManifestPath = Install-Helper $targetDir
+    break
+  } catch {
+    if ($targetDir -eq $targets[-1]) {
+      Write-Host "安装失败，未切换浏览器注册项：$($_.Exception.Message)" -ForegroundColor Red
+      exit 1
+    }
+    Write-Host "当前目录的助手不可用，正在自动切换到备用目录。原因：$($_.Exception.Message)" -ForegroundColor Yellow
+  }
 }
 
-Write-Host "正在进行更新助手通信自检..." -ForegroundColor Cyan
-$psi = New-Object System.Diagnostics.ProcessStartInfo
-$psi.FileName = $hostCmdPath
-$psi.UseShellExecute = $false
-$psi.RedirectStandardInput = $true
-$psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
-$psi.CreateNoWindow = $true
-$proc = [System.Diagnostics.Process]::Start($psi)
 try {
-  $pingBytes = $utf8NoBom.GetBytes('{"action":"ping"}')
-  $lenBytes = [BitConverter]::GetBytes([uint32]$pingBytes.Length)
-  $proc.StandardInput.BaseStream.Write($lenBytes, 0, 4)
-  $proc.StandardInput.BaseStream.Write($pingBytes, 0, $pingBytes.Length)
-  $proc.StandardInput.BaseStream.Flush()
-  $proc.StandardInput.Close()
-
-  $outStream = $proc.StandardOutput.BaseStream
-  $respLenBytes = New-Object byte[] 4
-  $got = $outStream.Read($respLenBytes, 0, 4)
-  if ($got -ne 4) {
-    throw "自检未读取到助手响应长度头。"
+  foreach ($regPath in $REG_ROOTS) {
+    if (-not (Test-Path -LiteralPath $regPath)) {
+      New-Item -Path $regPath -Force | Out-Null
+    }
+    Set-ItemProperty -LiteralPath $regPath -Name "(default)" -Value $hostManifestPath
+    if ((Get-Item -LiteralPath $regPath).GetValue("") -ne $hostManifestPath) {
+      throw "注册项校验失败：$regPath"
+    }
   }
-  $respLen = [BitConverter]::ToUInt32($respLenBytes, 0)
-  $respBytes = New-Object byte[] $respLen
-  $off = 0
-  while ($off -lt $respLen) {
-    $r = $outStream.Read($respBytes, $off, $respLen - $off)
-    if ($r -le 0) { break }
-    $off += $r
-  }
-  $respObj = ($utf8NoBom.GetString($respBytes)) | ConvertFrom-Json
-  $proc.WaitForExit(5000) | Out-Null
-  if (-not $respObj.ok) {
-    throw "助手自检返回异常：$($respObj.error)"
-  }
-  Write-Host "自检通过！助手版本 v$($respObj.hostVersion)，已绑定扩展 v$($respObj.installedVersion)。" -ForegroundColor Green
 } catch {
-  Write-Host "警告：注册表已写入，但自检未通过：$($_.Exception.Message)" -ForegroundColor Yellow
+  Write-Host "助手自检通过，但浏览器注册失败：$($_.Exception.Message)" -ForegroundColor Red
   exit 1
 }
+Write-Host "助手清单：$hostManifestPath"
 
 Write-Host ""
 Write-Host "安装成功！以后只需在浏览器点击扩展图标 -> 左下角版本号 -> 「检查更新 / 立即更新」即可一键热更新。" -ForegroundColor Green
