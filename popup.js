@@ -411,7 +411,7 @@ async function showSite() {
   setupTabs();
   setupStatusChips();
   void setupReaderPrefs();
-  void setupImageEngines();
+  setupServerTools();
   void setupCoinSettings(() => setupCoinCalendarEntry());
   void setupHuaweiGrowPanel();
   void setupUpdatePanel();
@@ -442,22 +442,14 @@ async function showSite() {
     }
   });
 
-  if (!chrome.storage.session) {
-    for (const button of actionButtons("image-search")) {
-      button.title = "当前浏览器缺少截图搜图所需的临时存储。";
+  bindAction("latency", async () => {
+    try {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("latency.html") });
+      window.close();
+    } catch {
+      showToolStatus("独角鲸云延迟榜打开失败，请重试。", { tone: "error" });
     }
-  } else if (tab?.id !== undefined) {
-    bindAction("image-search", async () => {
-      hideToolStatus();
-      try {
-        const result = await chrome.runtime.sendMessage({ type: "quiet-play:image-capture", tabId: tab.id });
-        if (!result?.ok) throw new Error(result?.error || "截图未能启动，请重试。");
-        window.close();
-      } catch (error) {
-        showToolStatus(error.message, { tone: "error" });
-      }
-    });
-  }
+  });
   let site = siteFromUrl(tab?.url);
   if (!site && tab?.id !== undefined) {
     site = await chrome.tabs.sendMessage(tab.id, topSiteMessage, { frameId: 0 }).catch(() => null);

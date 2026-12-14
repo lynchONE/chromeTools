@@ -36,6 +36,39 @@ async function main() {
     const click = selector => page.locator(selector).click();
     await page.locator("#home-huawei-hint").filter({ hasText: "1/3" }).waitFor();
     await page.locator(".resume-book").waitFor();
+    assert.equal(await page.locator('[data-action="image-search"], #engine-list').count(), 0);
+    const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
+    assert(!manifest.permissions.includes("webRequest"));
+    assert(!manifest.host_permissions.some(host => /bing\.com|google\.com|yandex\.|saucenao/.test(host)));
+    assert(!JSON.stringify(manifest).includes("image-search"));
+    await page.evaluate(() => {
+      localStorage.setItem("quiet-play:popup-tab", "tools");
+      localStorage.setItem("quiet-play:popup-shortcuts",
+        JSON.stringify(["comic", "image-search", "novel", "mini-player", "markdown", "coin-calendar"]));
+    });
+    await page.reload();
+    await page.locator("#pane-servers").waitFor();
+    assert.match(await page.locator("#detail-title").innerText(), /搞鸡工具/);
+    await page.locator("#server-ranking").filter({ hasText: "暂无上榜机器" }).waitFor();
+    assert.deepEqual(await page.locator(".tiles .tile").evaluateAll(els => els.map(e => e.dataset.action)),
+      ["comic", "latency", "novel", "mini-player", "markdown", "coin-calendar"]);
+    await page.evaluate(() => {
+      const { keys, defaults } = latencyCore;
+      const cfg = { ...defaults, keywords: ["arm"], probes: ["中国电信"], enabled: true };
+      const history = [55, 91, 22, 74, null].map(ms => ({
+        host: { id: String(ms), name: "ARM-" + ms, region: "SG", seller: "#12345678" },
+        values: { 中国电信: ms ? { ms, loss: 0 } : null }, at: Date.now(), slot: -1
+      }));
+      return chrome.storage.local.set({ [keys.config]: cfg, [keys.history]: history });
+    });
+    await page.locator("#server-plan").filter({ hasText: "08:00" }).waitFor();
+    assert.deepEqual(await page.locator(".server-row strong").allTextContents(), ["1. ARM-22", "2. ARM-55", "3. ARM-74"]);
+    await page.evaluate(() => chrome.storage.local.set({ [latencyCore.keys.run]: { message: "测试已停止。" } }));
+    await page.locator("#server-run").filter({ hasText: "测试已停止" }).waitFor();
+    await page.keyboard.press("2");
+    await page.locator('#pane-reader [data-action="markdown"]').waitFor();
+    await page.keyboard.press("1");
+    await page.locator("#pane-home").evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
     assert.equal(await page.locator(".panes").evaluate(el => el.scrollHeight), 524);
     await click("#edit-shortcuts");
     await page.keyboard.press("7");
@@ -98,6 +131,41 @@ async function main() {
       await click("#update-close-btn");
     }
 
+    // 模拟后台发现更新，两个入口应同步提示，点击只打开详情。
+    const setVersion = (latestVersion, status) => worker.evaluate(({ latestVersion, status }) => {
+      const now = Date.now();
+      return chrome.storage.local.set({
+        "quiet-play:extension-update:data": {
+          latestVersion, lastCheckedAt: now, helper: { status, checkedAt: now, platform: "windows" }
+        }
+      });
+    }, { latestVersion, status });
+    const sidebar = page.locator("#sidebar-update-btn");
+    const settings = page.locator("#purify-open-update");
+    const current = await worker.evaluate(() => chrome.runtime.getManifest().version);
+    await setVersion("99.1.2", "not_installed");
+    await sidebar.filter({ hasText: "有新版本可更新" }).waitFor();
+    assert(await page.locator("#sidebar-update-dot").isVisible());
+    assert.match(await sidebar.getAttribute("title"), /99\.1\.2/);
+    assert(await page.locator("#sidebar-update-ver").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await sidebar.click();
+    assert.match(await page.locator("#update-primary-btn").innerText(), /下载最新版/);
+    await click("#update-close-btn");
+    await setVersion("99.1.2", "ready");
+    await click('.nav-item[data-tab="purify"]');
+    await settings.filter({ hasText: "有新版本可更新" }).waitFor();
+    await settings.click();
+    await page.locator("#update-primary-btn").filter({ hasText: "立即热更新至 v99.1.2" }).waitFor();
+    await click("#update-close-btn");
+    for (const version of [current, "0.0.1"]) {
+      await setVersion(version, "ready");
+      await sidebar.filter({ hasText: "v" + current }).waitFor();
+      assert(await page.locator("#sidebar-update-dot").isHidden());
+      assert.equal(await settings.innerText(), "检查更新");
+      assert.equal(await page.locator(".has-update:is(#sidebar-update-btn, #purify-open-update)").count(), 0);
+    }
+    await click(".back-home");
+
     // 模拟新弹窗仍连接旧后台，检查更新和重新检测都应给出可操作的重载提示。
     for (const action of ["check", "ping-helper"]) {
       await page.evaluate(action => {
@@ -132,12 +200,12 @@ async function main() {
     await click('[data-mode="split"]');
     assert(await page.locator("#editor-pane").isVisible());
     assert(await page.locator("#reader-pane").isVisible());
-    for (const name of ["address-book", "coin-calendar", "image-search", "github-repos-review"]) {
+    for (const name of ["address-book", "coin-calendar", "latency", "github-repos-review"]) {
       await page.goto(url(name));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
     }
     assert.deepEqual(errors, []);
-    console.log("弹窗排序、签到项目与任务详情、键盘导航及窄屏工具页回归测试通过");
+    console.log("弹窗排序迁移、搞鸡工具榜单、签到项目与任务详情、键盘导航及窄屏工具页回归测试通过");
   } finally {
     await context.close();
   }

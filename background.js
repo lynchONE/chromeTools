@@ -1,7 +1,8 @@
-importScripts("sites.js", "ad-rules.js", "request-signals.js", "subtitle-data.js", "subtitle-service.js", "image-search-engines.js", "image-search-results.js", "image-search-service.js", "image-search-jobs.js", "coin-doc-extract.js", "coin-parser.js", "coin-service.js", "address-service.js", "huawei-grow-core.js", "huawei-grow-service.js");
+importScripts("sites.js", "ad-rules.js", "request-signals.js", "subtitle-data.js", "subtitle-service.js", "coin-doc-extract.js", "coin-parser.js", "coin-service.js", "address-service.js", "huawei-grow-core.js", "huawei-grow-service.js");
 importScripts("site-checkin-core.js", "site-checkin-service.js");
 importScripts("github-repos-core.js");
 importScripts("update-core.js", "update-service.js");
+importScripts("latency-core.js", "latency-service.js");
 
 chrome.storage.local.remove("subtitleSpeechLanguage").catch(() => {});
 

@@ -10,7 +10,7 @@
   <script src="sites.js" defer></script>
   <script src="coin-parser.js" defer></script>
   <script src="subtitle-data.js" defer></script>
-  <script src="image-search-engines.js" defer></script>
+  <script src="latency-core.js" defer></script>
   <script src="address-core.js" defer></script>
   <script src="huawei-grow-core.js" defer></script>
   <script src="site-checkin-core.js" defer></script>
@@ -49,9 +49,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="12.5" y="11.5" width="6.5" height="5" rx="1"/></svg>
           <span class="nav-label">视频</span>
         </button>
-        <button class="nav-item" role="tab" type="button" data-tab="tools" aria-selected="false" aria-controls="pane-tools">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v13a2 2 0 0 0 2 2h13"/><path d="M18 21.5v-13a2 2 0 0 0-2-2H3"/><circle cx="11.5" cy="11.5" r="2.2"/></svg>
-          <span class="nav-label">搜图文档</span>
+        <button class="nav-item" role="tab" type="button" data-tab="servers" aria-selected="false" aria-controls="pane-servers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5M7 17.5h.5M12 6.5h5M12 17.5h5"/></svg>
+          <span class="nav-label">搞鸡工具</span>
         </button>
         <button class="nav-item" role="tab" type="button" data-tab="coin" aria-selected="false" aria-controls="pane-coin">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/><circle cx="12" cy="15" r="2.6"/></svg>
@@ -77,7 +77,7 @@
       <div class="sidebar-foot">
         <button id="sidebar-update-btn" type="button" class="sidebar-update" title="检查扩展版本更新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.16.0</span>
+          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.18.0</span>
           <span id="sidebar-update-dot" class="nav-dot" hidden></span>
         </button>
         <button type="button" class="appearance-toggle sidebar-appearance" data-appearance-toggle></button>
@@ -144,9 +144,9 @@
               <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 10h18M11 10v11"/></svg></span>
               <span class="tile-copy"><span class="tile-name">漫画连读</span><span class="tile-hint">长条与翻页</span></span>
             </button>
-            <button class="tile" type="button" data-action="image-search" disabled>
-              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v13a2 2 0 0 0 2 2h13"/><path d="M18 21.5v-13a2 2 0 0 0-2-2H3"/><circle cx="11.5" cy="11.5" r="2.2"/></svg></span>
-              <span class="tile-copy"><span class="tile-name">截图搜图</span><span class="tile-hint">多平台查出处</span></span>
+            <button class="tile" type="button" data-action="latency">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span>
+              <span class="tile-copy"><span class="tile-name">云机延迟榜</span><span class="tile-hint">独角鲸云延迟榜</span></span>
             </button>
             <button class="tile" type="button" data-action="markdown">
               <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6.5 15V9l2.8 3 2.8-3v6"/><path d="M16 9v6m0 0-2.2-2.2M16 15l2.2-2.2"/></svg></span>
@@ -200,6 +200,10 @@
             <button class="launch-btn" type="button" data-action="comic" disabled>
               <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 10h18M11 10v11"/></svg></span>
               <span class="launch-copy"><b>漫画连读</b><small>长条滚动 · 翻页模式</small></span>
+            </button>
+            <button class="launch-btn launch-wide" type="button" data-action="markdown">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6.5 15V9l2.8 3 2.8-3v6"/><path d="M16 9v6m0 0-2.2-2.2M16 15l2.2-2.2"/></svg></span>
+              <span class="launch-copy"><b>Markdown 阅读器</b><small>提取本页内容或打开 .md 文件</small></span>
             </button>
           </div>
 
@@ -314,25 +318,26 @@
           <p class="pane-tip">播放器弹新窗口可在「本站设置」或概览页直接开启拦截。</p>
         </section>
 
-        <!-- 搜图与文档 -->
-        <section id="pane-tools" class="pane" role="tabpanel" data-pane="tools" hidden>
+        <!-- 搞鸡工具 -->
+        <section id="pane-servers" class="pane" role="tabpanel" data-pane="servers" hidden>
           <div class="launch-row">
-            <button class="launch-btn" type="button" data-action="image-search" disabled>
-              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v13a2 2 0 0 0 2 2h13"/><path d="M18 21.5v-13a2 2 0 0 0-2-2H3"/><circle cx="11.5" cy="11.5" r="2.2"/></svg></span>
-              <span class="launch-copy"><b>截图搜图</b><small>框选画面多平台搜索</small></span>
-            </button>
-            <button class="launch-btn" type="button" data-action="markdown">
-              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6.5 15V9l2.8 3 2.8-3v6"/><path d="M16 9v6m0 0-2.2-2.2M16 15l2.2-2.2"/></svg></span>
-              <span class="launch-copy"><b>Markdown 阅读器</b><small>提取本页 / 打开 .md</small></span>
+            <button class="launch-btn launch-wide" type="button" data-action="latency">
+              <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span>
+              <span class="launch-copy"><b>独角鲸云延迟榜</b><small>按关键词选机，比较延迟、波动和丢包</small></span>
+              <span class="arrow" aria-hidden="true">↗</span>
             </button>
           </div>
-
           <div class="pane-head">
-            <h2>搜图平台</h2>
-            <button type="button" id="engines-all" class="link-btn">全选</button>
+            <h2>测速概况</h2>
+            <a class="link-btn" href="https://dash.fuckip.me/deploy" target="_blank" rel="noopener">打开部署页 ↗</a>
           </div>
-          <div id="engine-list" class="card engine-list"></div>
-          <p id="engine-status" class="pane-tip">勾选的平台会在截图后同时搜索，偏好自动保存。</p>
+          <div class="card">
+            <div class="setting"><b>探测线路</b><span id="server-lines"></span></div>
+            <div class="setting"><b>定时测试</b><span id="server-plan"></span></div>
+            <div class="setting"><b>最近任务</b><span id="server-run" role="status"></span></div>
+          </div>
+          <div class="pane-head"><h2>近 7 天综合榜</h2><span class="pane-sub">前 3 名</span></div>
+          <div class="card" id="server-ranking"></div>
         </section>
 
         <!-- 纪念币 -->
@@ -559,7 +564,7 @@
           <div class="pane-head"><h2>版本与热更新</h2></div>
           <div class="card upd-setting-card">
             <div class="upd-setting-info">
-              <strong id="purify-update-ver">v1.16.0</strong>
+              <strong id="purify-update-ver">v1.18.0</strong>
               <span id="purify-update-hint">可点击检查 GitHub 最新版本</span>
             </div>
             <button id="purify-open-update" type="button" class="hw-mini-btn">检查更新</button>

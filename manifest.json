@@ -1,21 +1,15 @@
 {
   "manifest_version": 3,
   "name": "原页播放 · 拦截弹窗",
-  "version": "1.16.0",
+  "version": "1.18.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqq2SmVkF8p/5bVJ0SCdisaxobRKG0+UoyD4Eq0iRZQAwSDLS8vJ34ZxG8MdKUS8vbsktyygoHyeoeNoPiLk3pwa13SExgIM+QZr27YLNv4jmbYac5T5o99FlhX698a7YFZ1loRDyDAXO6B6qD5AeU/T5xXqilQVJkcowtnEwPXzOh+x6SCEQbh0xrw6wbUf87n1Sncecv1SanL6CQpREhuhHWED4E3ReTmRA9F9I1BPhaglHf+65B81IUee0VZinDeBBy9L3y0cTeyDWMenQQBUgzTeckdNZPsaikNvHGIbwqH1CweZEoQX71tzBhOcBoHYFMHwnrVQJyIFgExEwwQIDAQAB",
-  "description": "拦截弹窗与广告、加载中文字幕，支持视频小窗、小说漫画连读、论坛列表预览图、截图搜图、Markdown 阅读、纪念币预约日历、地址补齐、每日自动签到及插件一键热更新。",
-  "permissions": ["activeTab", "storage", "declarativeNetRequest", "webRequest", "alarms", "notifications", "nativeMessaging"],
+  "description": "拦截弹窗与广告、加载中文字幕，支持视频小窗、小说漫画连读、论坛列表预览图、Markdown 阅读、纪念币预约日历、地址补齐、独角鲸云延迟榜、每日自动签到及插件一键热更新。",
+  "permissions": ["activeTab", "storage", "declarativeNetRequest", "alarms", "notifications", "nativeMessaging"],
   "host_permissions": [
     "https://api.github.com/*",
     "https://raw.githubusercontent.com/*",
+    "https://dash.fuckip.me/*",
     "https://www.subtitlecat.com/*",
-    "https://www.bing.com/*",
-    "https://cn.bing.com/*",
-    "https://lens.google.com/*",
-    "https://www.google.com/*",
-    "https://yandex.com/*",
-    "https://yandex.ru/*",
-    "https://saucenao.com/*",
     "https://www.pbc.gov.cn/*",
     "https://grow.developer.huaweicloud.com/*",
     "https://grow-dataset.developer.huaweicloud.com/*",
@@ -52,6 +46,11 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://dash.fuckip.me/*"],
+      "js": ["latency-core.js", "latency-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["guard.js"],
       "run_at": "document_start",
@@ -82,12 +81,6 @@
       "js": ["address-core.js", "address-autofill.js"],
       "run_at": "document_idle",
       "all_frames": true
-    },
-    {
-      "matches": ["https://www.bing.com/*", "https://cn.bing.com/*"],
-      "all_frames": true,
-      "js": ["image-search-engines.js", "image-search-results.js", "image-search-bridge.js"],
-      "run_at": "document_idle"
     },
     {
       "matches": [

@@ -79,9 +79,10 @@ async function setupUpdatePanel() {
     const hint = installerHintForPlatform(platformOs);
     const isBusy = busyChecking || busyProbing || busyApplying || stateData.checking || stateData.updating;
 
-    // 侧栏底部紧凑版本按钮
+    // 两个入口共用提示，完整版本号放在悬停说明和更新详情中。
+    const updateLabel = "有新版本可更新";
     if (sidebarVerEl) {
-      sidebarVerEl.textContent = summary.hasUpdate ? `更新 v${summary.latestVersion}` : `v${summary.currentVersion}`;
+      sidebarVerEl.textContent = summary.hasUpdate ? updateLabel : `v${summary.currentVersion}`;
     }
     if (sidebarDotEl) {
       sidebarDotEl.hidden = !summary.hasUpdate;
@@ -92,6 +93,11 @@ async function setupUpdatePanel() {
       : `当前版本 v${summary.currentVersion} · 点击检查更新`;
 
     // 「本站设置」页底部入口同步
+    if (purifyCheckBtn) {
+      purifyCheckBtn.textContent = summary.hasUpdate ? updateLabel : "检查更新";
+      purifyCheckBtn.classList.toggle("has-update", summary.hasUpdate);
+      purifyCheckBtn.title = sidebarBtn.title;
+    }
     if (purifyRowVerEl) {
       purifyRowVerEl.textContent = summary.hasUpdate
         ? `v${summary.currentVersion} → v${summary.latestVersion}`
@@ -99,7 +105,7 @@ async function setupUpdatePanel() {
     }
     if (purifyRowHintEl) {
       purifyRowHintEl.textContent = summary.hasUpdate
-        ? (summary.helperReady ? "有新版本可用，支持一键热更新" : "有新版本可用，点击查看更新方式")
+        ? (summary.helperReady ? "助手已就绪，可一键热更新" : "点击查看更新方式")
         : (summary.helperReady ? "本地热更新助手已就绪" : "可点击检查 GitHub 最新版本");
     }
 
