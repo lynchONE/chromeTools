@@ -875,7 +875,7 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== 搞鸡工具 ===== */
+/* ===== 搞鸡 ===== */
 #pane-servers .link-btn { text-decoration: none; }
 #pane-servers .setting { cursor: default; font-size: 12px; align-items: baseline; border-radius: 0; }
 #pane-servers .setting b { flex: none; }

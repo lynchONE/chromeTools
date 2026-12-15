@@ -104,7 +104,7 @@ async function main() {
     for (const menu of [false, true]) {
       const popup = await context.newPage();
       await popup.goto(new URL("/popup.html", worker.url()).href);
-      if (menu) await popup.getByRole("tab", { name: "搞鸡工具" }).click();
+      if (menu) await popup.getByRole("tab", { name: "搞鸡", exact: true }).click();
       const opened = context.waitForEvent("page");
       await popup.getByRole("button", { name: menu ? /独角鲸云延迟榜/ : /云机延迟榜/ }).click();
       const ranking = await opened;

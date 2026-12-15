@@ -48,7 +48,7 @@ async function main() {
     });
     await page.reload();
     await page.locator("#pane-servers").waitFor();
-    assert.match(await page.locator("#detail-title").innerText(), /搞鸡工具/);
+    assert.equal(await page.locator("#detail-title").innerText(), "搞鸡");
     await page.locator("#server-ranking").filter({ hasText: "暂无上榜机器" }).waitFor();
     assert.deepEqual(await page.locator(".tiles .tile").evaluateAll(els => els.map(e => e.dataset.action)),
       ["comic", "latency", "novel", "mini-player", "markdown", "coin-calendar"]);
@@ -229,7 +229,7 @@ async function main() {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
     }
     assert.deepEqual(errors, []);
-    console.log("弹窗排序迁移、搞鸡工具榜单、签到项目与任务详情、键盘导航及窄屏工具页回归测试通过");
+    console.log("弹窗排序迁移、搞鸡榜单、签到项目与任务详情、键盘导航及窄屏工具页回归测试通过");
   } finally {
     await context.close();
   }

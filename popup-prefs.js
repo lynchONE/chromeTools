@@ -1,4 +1,4 @@
-/* 弹窗分页导航与各功能内联配置（阅读偏好 / 搞鸡工具 / 纪念币定时 / 本站状态） */
+/* 弹窗分页导航与各功能内联配置（阅读偏好 / 搞鸡 / 纪念币定时 / 本站状态） */
 
 const popupTabKey = "quiet-play:popup-tab";
 const readerSettingsKey = "quiet-play:reader-settings";
@@ -293,7 +293,7 @@ async function setupReaderPrefs() {
   render();
 }
 
-/* ---------- 搞鸡工具：只在打开分类时读取本机榜单，不触发测速 ---------- */
+/* ---------- 搞鸡：只在打开分类时读取本机榜单，不触发测速 ---------- */
 function setupServerTools() {
   const { keys, defaults, rank } = latencyCore;
   const lines = document.querySelector("#server-lines");
