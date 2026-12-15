@@ -242,7 +242,7 @@ async function setupUpdatePanel() {
     render();
   }
 
-  async function runCheck({ silentToast = false } = {}) {
+  async function runCheck() {
     if (busyChecking || busyApplying) return;
     busyChecking = true;
     render();
@@ -257,16 +257,14 @@ async function setupUpdatePanel() {
         stateSettings = extensionUpdateCore.sanitizeSettings(res.settings);
       }
       render();
-      if (!silentToast) {
-        if (!res?.ok) {
-          showToolStatus(res?.error || "未能读取更新信息，请稍后重试。", { tone: "error" });
-        } else if (res.summary?.hasUpdate) {
-          showToolStatus(`发现新版本 v${res.summary.latestVersion}！`);
-        } else if (res.summary?.tone === "ahead") {
-          showToolStatus(res.summary.subline);
-        } else {
-          showToolStatus(`当前 v${currentVersion} 已是最新版本。`);
-        }
+      if (!res?.ok) {
+        showToolStatus(res?.error || "未能读取更新信息，请稍后重试。", { tone: "error" });
+      } else if (res.summary?.hasUpdate) {
+        showToolStatus(`发现新版本 v${res.summary.latestVersion}！`);
+      } else if (res.summary?.tone === "ahead") {
+        showToolStatus(res.summary.subline);
+      } else {
+        showToolStatus(`当前 v${currentVersion} 已是最新版本。`);
       }
     } finally {
       busyChecking = false;
@@ -339,17 +337,13 @@ async function setupUpdatePanel() {
       });
   }
 
-  function openDialog() {
+  async function openDialog() {
     if (!dialog.open) dialog.showModal();
+    // 与打开主页共用后台的开关、缓存和检查间隔。
+    await loadState();
     if (reloadReason) return;
-    // 打开对话框时如果很久没检测过助手或版本，自动静默刷新一次
     const helperStale = !stateData.helper?.checkedAt || Date.now() - stateData.helper.checkedAt > 30 * 1000;
-    const checkStale = !stateData.lastCheckedAt || Date.now() - stateData.lastCheckedAt > 30 * 60 * 1000;
-    if (checkStale) {
-      void runCheck({ silentToast: true });
-    } else if (helperStale) {
-      void reprobeHelper(true);
-    }
+    if (helperStale) void reprobeHelper(true);
   }
 
   sidebarBtn.addEventListener("click", openDialog);
@@ -378,7 +372,7 @@ async function setupUpdatePanel() {
     if (res?.ok && res.settings) {
       stateSettings = extensionUpdateCore.sanitizeSettings(res.settings);
       render();
-      showToolStatus(enabled ? "已开启每日自动检查更新。" : "已关闭自动检查更新。");
+      showToolStatus(enabled ? "已开启自动检查更新，后台每 15 分钟检查一次。" : "已关闭自动检查更新。");
     } else {
       autoCheckToggle.checked = !enabled;
       showToolStatus("保存更新设置失败。", { tone: "error" });

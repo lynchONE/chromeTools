@@ -2,6 +2,8 @@
 
 let activeUpdateCheckPromise = null;
 let activeUpdateApplyPromise = null;
+const UPDATE_CHECK_PERIOD_MINUTES = 15;
+const UPDATE_AUTO_COOLDOWN_MS = 60 * 1000;
 
 function getCurrentExtensionVersion() {
   try {
@@ -42,19 +44,16 @@ async function saveUpdateSettings(partial) {
   const { settings } = await loadUpdateState();
   const next = extensionUpdateCore.sanitizeSettings({ ...settings, ...(partial || {}) });
   await chrome.storage.local.set({ [extensionUpdateCore.UPDATE_SETTINGS_KEY]: next });
-  await scheduleNextUpdateCheckAlarm(next);
+  await initExtensionUpdateScheduler({ checkNow: !settings.autoCheck && next.autoCheck });
   return next;
 }
 
-async function scheduleNextUpdateCheckAlarm(settings) {
-  if (!chrome.alarms) return;
-  await chrome.alarms.clear(extensionUpdateCore.UPDATE_ALARM_NAME).catch(() => {});
-  if (!settings?.autoCheck) return;
-  // 每 24 小时后台检查一次，避免高频触达 GitHub API 限额
-  await chrome.alarms.create(extensionUpdateCore.UPDATE_ALARM_NAME, {
-    delayInMinutes: 24 * 60,
-    periodInMinutes: 24 * 60
-  }).catch(() => {});
+function checkForUpdatesIfDue({ data, settings }) {
+  if (!settings.autoCheck || activeUpdateApplyPromise || activeUpdateCheckPromise) return;
+  const age = Date.now() - data.lastCheckedAt;
+  if (data.lastCheckedAt && age >= 0 && age < UPDATE_AUTO_COOLDOWN_MS) return;
+  // 仅查版本，避免每次打开弹窗都启动本地助手。结果通过 storage.onChanged 刷新。
+  void checkForExtensionUpdate({ silent: true, includeHelperPing: false }).catch(() => {});
 }
 
 async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 12000) {
@@ -265,9 +264,10 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
       if (
         silent &&
         summary.hasUpdate &&
-        settings.notifyOnUpdate &&
+        settings.autoCheck && settings.notifyOnUpdate &&
         nextData.notifiedVersion !== best.version &&
-        chrome.notifications?.create
+        chrome.notifications?.create &&
+        (await loadUpdateState()).settings.autoCheck
       ) {
         nextData.notifiedVersion = best.version;
         const notifyId = `${extensionUpdateCore.UPDATE_NOTIFY_PREFIX}${best.version}:${now}`;
@@ -297,6 +297,7 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
       const failedData = extensionUpdateCore.normalizeUpdateData({
         ...prevData,
         checking: false,
+        lastCheckedAt: Date.now(),
         lastError: errMsg
       });
       await saveUpdateData(failedData);
@@ -309,10 +310,10 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
         settings,
         summary: extensionUpdateCore.summarizeUpdateState(failedData, currentVersion)
       };
-    } finally {
-      activeUpdateCheckPromise = null;
     }
-  })();
+  })().finally(() => {
+    activeUpdateCheckPromise = null;
+  });
 
   return activeUpdateCheckPromise;
 }
@@ -325,8 +326,8 @@ async function applyExtensionUpdate({ force = false } = {}) {
     const os = await detectPlatformOs();
     let { data, settings } = await loadUpdateState();
 
-    // 若尚未检查过版本或无最新目标，先检查一次
-    if (!data.latestVersion || !data.lastCheckedAt || Date.now() - data.lastCheckedAt > 10 * 60 * 1000) {
+    // 弹窗可能刚用缓存展示更新按钮。等待正在进行的补查，避免用旧目标覆盖新结果。
+    if (activeUpdateCheckPromise || !data.latestVersion || !data.lastCheckedAt || Date.now() - data.lastCheckedAt > 10 * 60 * 1000) {
       const checked = await checkForExtensionUpdate({ silent: false, includeHelperPing: true });
       data = checked.data;
       if (!checked.ok && !force) {
@@ -476,26 +477,21 @@ async function applyExtensionUpdate({ force = false } = {}) {
   return activeUpdateApplyPromise;
 }
 
-async function initExtensionUpdateScheduler() {
-  const { data, settings } = await loadUpdateState();
-  if (!settings.autoCheck) {
-    if (chrome.alarms?.clear) {
-      await chrome.alarms.clear(extensionUpdateCore.UPDATE_ALARM_NAME).catch(() => {});
-    }
+async function initExtensionUpdateScheduler({ checkNow = false } = {}) {
+  const state = await loadUpdateState();
+  const name = extensionUpdateCore.UPDATE_ALARM_NAME;
+  if (!state.settings.autoCheck) {
+    await chrome.alarms?.clear?.(name).catch(() => {});
     return;
   }
-  if (chrome.alarms?.get) {
-    const existing = await chrome.alarms.get(extensionUpdateCore.UPDATE_ALARM_NAME).catch(() => null);
-    if (!existing) {
-      await scheduleNextUpdateCheckAlarm(settings);
-    }
-  }
-  // 超过 24 小时未检查时，延迟 20 秒后台静默检查一次（不阻塞启动主流程）
-  const stale = !data.lastCheckedAt || Date.now() - data.lastCheckedAt > 24 * 60 * 60 * 1000;
-  if (stale && chrome.alarms?.create) {
-    await chrome.alarms.create(extensionUpdateCore.UPDATE_ALARM_NAME, {
-      delayInMinutes: 0.35,
-      periodInMinutes: 24 * 60
+  if (checkNow) checkForUpdatesIfDue(state);
+  if (!chrome.alarms?.create) return;
+  const existing = await chrome.alarms.get(name).catch(() => null);
+  // 升级时替换旧的每日闹钟，后台服务再次唤醒时保留已有闹钟的触发时间。
+  if (existing?.periodInMinutes !== UPDATE_CHECK_PERIOD_MINUTES) {
+    await chrome.alarms.create(name, {
+      delayInMinutes: UPDATE_CHECK_PERIOD_MINUTES,
+      periodInMinutes: UPDATE_CHECK_PERIOD_MINUTES
     }).catch(() => {});
   }
 }
@@ -503,11 +499,7 @@ async function initExtensionUpdateScheduler() {
 if (chrome.alarms?.onAlarm) {
   chrome.alarms.onAlarm.addListener(alarm => {
     if (alarm?.name !== extensionUpdateCore.UPDATE_ALARM_NAME) return;
-    loadUpdateState().then(async ({ settings }) => {
-      if (settings.autoCheck) {
-        await checkForExtensionUpdate({ silent: true, includeHelperPing: true });
-      }
-    }).catch(() => {});
+    void loadUpdateState().then(checkForUpdatesIfDue).catch(() => {});
   });
 }
 
@@ -522,13 +514,13 @@ if (chrome.notifications?.onClicked) {
 
 if (chrome.runtime?.onInstalled) {
   chrome.runtime.onInstalled.addListener(() => {
-    void initExtensionUpdateScheduler();
+    void initExtensionUpdateScheduler({ checkNow: true });
   });
 }
 
 if (chrome.runtime?.onStartup) {
   chrome.runtime.onStartup.addListener(() => {
-    void initExtensionUpdateScheduler();
+    void initExtensionUpdateScheduler({ checkNow: true });
   });
 }
 
@@ -550,6 +542,8 @@ function handleExtensionUpdateMessage(message, respond) {
           settings,
           summary: extensionUpdateCore.summarizeUpdateState(data, currentVersion)
         });
+        // 先返回缓存，弹窗随时关闭也不会取消后台检查。
+        checkForUpdatesIfDue({ data, settings });
       })
       .catch(() => respond({ ok: false, error: "读取更新状态失败。" }));
     return true;
@@ -563,10 +557,14 @@ function handleExtensionUpdateMessage(message, respond) {
   }
 
   if (message.type === "quiet-play:update-ping-helper") {
-    Promise.all([pingNativeUpdater({ persist: true }), loadUpdateState(), detectPlatformOs()])
-      .then(([helper, { data, settings }, platformOs]) => {
+    Promise.all([pingNativeUpdater({ persist: false }), detectPlatformOs()])
+      .then(async ([helper, platformOs]) => {
+        // 版本检查和助手检测可能同时完成，避免用检测前的旧版本信息覆盖新结果。
+        if (activeUpdateCheckPromise) await activeUpdateCheckPromise;
+        const { data, settings } = await loadUpdateState();
         const currentVersion = getCurrentExtensionVersion();
         data.helper = helper;
+        await saveUpdateData(data);
         respond({
           ok: true,
           currentVersion,

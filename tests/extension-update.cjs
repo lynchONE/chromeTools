@@ -81,10 +81,12 @@ function runCoreTests() {
 async function runServiceTests() {
   const serviceCode = fs.readFileSync(path.join(__dirname, "..", "update-service.js"), "utf8");
 
-  function createSandbox({ fetchImpl, nativeImpl, currentVersion = "1.15.0" }) {
+  function createSandbox({ fetchImpl, nativeImpl, currentVersion = "1.15.0", previousPeriod }) {
     const storageMap = new Map();
     const notifications = [];
     const alarms = new Map();
+    if (previousPeriod) alarms.set(core.UPDATE_ALARM_NAME, { periodInMinutes: previousPeriod });
+    const events = {};
     let reloadCount = 0;
 
     const chrome = {
@@ -107,7 +109,7 @@ async function runServiceTests() {
         create: async (name, info) => { alarms.set(name, info); },
         clear: async name => { alarms.delete(name); },
         get: async name => alarms.get(name) || null,
-        onAlarm: { addListener: () => {} }
+        onAlarm: { addListener: fn => { events.alarm = fn; } }
       },
       notifications: {
         create: async (id, opt) => { notifications.push({ id, ...opt }); },
@@ -132,8 +134,8 @@ async function runServiceTests() {
           );
         },
         reload: () => { reloadCount += 1; },
-        onInstalled: { addListener: () => {} },
-        onStartup: { addListener: () => {} }
+        onInstalled: { addListener: fn => { events.install = fn; } },
+        onStartup: { addListener: fn => { events.startup = fn; } }
       }
     };
 
@@ -147,12 +149,128 @@ async function runServiceTests() {
       extensionUpdateCore: core
     };
     vm.runInNewContext(serviceCode, sandbox, { filename: "update-service.js" });
-    return { sandbox, notifications, alarms, getReloadCount: () => reloadCount };
+    const message = type => new Promise(resolve => {
+      assert.ok(sandbox.handleExtensionUpdateMessage({ type: "quiet-play:update-" + type }, resolve));
+    });
+    return { sandbox, notifications, alarms, events, message, storageMap, getReloadCount: () => reloadCount };
   }
 
   function makeResp(status, body) {
     const text = typeof body === "string" ? body : JSON.stringify(body);
     return { ok: status >= 200 && status < 300, status, text: async () => text };
+  }
+
+  // 从每日闹钟迁移，模拟浏览器启动、打开主页、定时唤醒与网络恢复。
+  {
+    let checks = 0;
+    let pings = 0;
+    let offline = false;
+    let resume;
+    const pending = new Promise(resolve => { resume = resolve; });
+    const { sandbox, notifications, alarms, events, message, storageMap } = createSandbox({
+      previousPeriod: 1440,
+      fetchImpl: async url => {
+        if (url.includes("/releases/latest")) return makeResp(404, {});
+        if (offline) throw new Error("离线");
+        checks++;
+        await pending;
+        return makeResp(200, { version: "1.18.2" });
+      },
+      nativeImpl: async () => {
+        pings++;
+        return { ok: true, hostVersion: "1.1.0" };
+      }
+    });
+    const idle = () => new Promise(resolve => setImmediate(resolve));
+    const data = () => storageMap.get(core.UPDATE_DATA_KEY);
+    const expire = () => { data().lastCheckedAt = Date.now() - 61000; };
+    const alarm = () => events.alarm({ name: core.UPDATE_ALARM_NAME });
+    await idle();
+    const scheduled = alarms.get(core.UPDATE_ALARM_NAME);
+    assert.equal(scheduled.periodInMinutes, 15);
+    await sandbox.initExtensionUpdateScheduler();
+    assert.equal(alarms.get(core.UPDATE_ALARM_NAME), scheduled, "后台唤醒不能推迟已有闹钟");
+
+    const cached = await message("get-state");
+    assert.equal(cached.summary.hasUpdate, false, "主页不等待网络检查");
+    events.startup();
+    events.install();
+    alarm();
+    await idle();
+    assert.equal(checks, 1, "多个入口同时触发只检查一次");
+    assert.equal(pings, 0, "自动检查不启动本地助手");
+    const probe = message("ping-helper");
+    resume();
+    assert.equal((await probe).summary.hasUpdate, true, "助手检测不得覆盖自动检查结果");
+    assert.equal(data().latestVersion, "1.18.2");
+    assert.equal(data().helper.status, "ready");
+    assert.equal(notifications.length, 1);
+    await message("get-state");
+    await idle();
+    assert.equal(checks, 1, "一分钟内重复打开复用结果");
+    expire();
+    events.startup();
+    await idle();
+    assert.equal(checks, 2);
+    expire();
+    alarm();
+    await idle();
+    assert.equal(checks, 3);
+    assert.equal(notifications.length, 1, "同一版本只通知一次");
+    expire();
+    offline = true;
+    await message("get-state");
+    await idle();
+    assert.ok(data().lastError);
+    assert.equal(data().latestVersion, "1.18.2");
+    offline = false;
+    expire();
+    await message("get-state");
+    await idle();
+    assert.equal(data().lastError, "");
+    assert.equal(checks, 4);
+    await sandbox.saveUpdateSettings({ autoCheck: false });
+    assert.equal(alarms.has(core.UPDATE_ALARM_NAME), false);
+    expire();
+    events.startup();
+    events.install();
+    alarm();
+    await message("get-state");
+    await idle();
+    assert.equal(checks, 4, "关闭后各自动入口均不发请求");
+    assert.equal((await message("check")).ok, true);
+    assert.equal(checks, 5, "仍可手动检查");
+    expire();
+    await sandbox.saveUpdateSettings({ autoCheck: true });
+    await idle();
+    assert.equal(checks, 6, "重新开启时补查");
+    assert.equal(alarms.get(core.UPDATE_ALARM_NAME).periodInMinutes, 15);
+  }
+
+  // 弹窗已经显示缓存中的可用更新，点击热更新时要采用补查得到的新版本。
+  {
+    let resume;
+    const pending = new Promise(resolve => { resume = resolve; });
+    const targets = [];
+    const { message, storageMap } = createSandbox({
+      fetchImpl: async url => {
+        if (url.includes("/releases/latest")) return makeResp(404, {});
+        await pending;
+        return makeResp(200, { version: "1.18.2" });
+      },
+      nativeImpl: async msg => {
+        if (msg.action === "ping") return { ok: true, hostVersion: "1.1.0" };
+        targets.push(msg.expectedVersion);
+        return { ok: true, version: msg.expectedVersion };
+      }
+    });
+    storageMap.set(core.UPDATE_DATA_KEY, { latestVersion: "1.18.1", lastCheckedAt: Date.now() - 90000 });
+    assert.equal((await message("get-state")).data.latestVersion, "1.18.1");
+    const applying = message("apply");
+    await new Promise(resolve => setImmediate(resolve));
+    resume();
+    assert.equal((await applying).ok, true);
+    assert.deepEqual(targets, ["1.18.2"]);
   }
 
   // S1：无 Release 时回退 master 分支发现新版 + 静默检查推送通知且同版本去重 + 一键热更新调用 native host 并触发 reload

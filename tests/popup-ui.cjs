@@ -131,6 +131,30 @@ async function main() {
       await click("#update-close-btn");
     }
 
+    // 只打开主页，让真实后台读取模拟的版本文件，无需手动检查。
+    await worker.evaluate(async () => {
+      const original = globalThis.fetch;
+      globalThis.fetch = (url, ...args) => {
+        if (String(url).startsWith(extensionUpdateCore.GITHUB_MANIFEST_RAW_URL)) {
+          return Promise.resolve(new Response(JSON.stringify({ version: "99.1.1" })));
+        }
+        if (url === extensionUpdateCore.GITHUB_LATEST_RELEASE_API) {
+          return Promise.resolve(new Response("{}", { status: 404 }));
+        }
+        return original(url, ...args);
+      };
+      await chrome.storage.local.set({
+        [extensionUpdateCore.UPDATE_SETTINGS_KEY]: { autoCheck: true, notifyOnUpdate: false },
+        [extensionUpdateCore.UPDATE_DATA_KEY]: { lastCheckedAt: Date.now() - 90000 }
+      });
+    });
+    await page.reload();
+    await page.locator("#sidebar-update-btn.has-update").waitFor();
+    assert.match(await page.locator("#sidebar-update-btn").getAttribute("title"), /99\.1\.1/);
+    assert.ok(await page.locator("#sidebar-update-dot").isVisible());
+    assert.equal(await page.locator("#purify-open-update").innerText(), "有新版本可更新");
+    assert.ok(await page.locator("#update-dialog").isHidden());
+
     // 模拟后台发现更新，两个入口应同步提示，点击只打开详情。
     const setVersion = (latestVersion, status) => worker.evaluate(({ latestVersion, status }) => {
       const now = Date.now();
