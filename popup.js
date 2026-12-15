@@ -455,6 +455,7 @@ async function showSite() {
     site = await chrome.tabs.sendMessage(tab.id, topSiteMessage, { frameId: 0 }).catch(() => null);
   }
   void setupAddressPanel(tab, site);
+  setupTokenPanel(tab);
   if (!site) {
     siteLabel.textContent = "当前页面不支持网站级设置";
     siteLabel.title = "书架、地址簿、自动签到、Markdown 阅读器与纪念币日历仍可使用";

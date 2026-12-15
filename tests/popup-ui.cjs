@@ -179,11 +179,12 @@ async function main() {
     assert.match(await page.locator("#site-last-result").innerText(), /北京时间/);
     await projects.nth(1).press("ArrowLeft");
     assert.equal(await page.locator("#checkin-huawei-panel").isVisible(), true);
-    for (const key of ["1", "2", "3", "4", "5", "6", "7", "8"]) {
+    for (const key of ["1", "2", "3", "4", "5", "6", "7", "8", "9"]) {
       await page.keyboard.press(key);
       assert.equal(await page.locator('.nav-item[aria-selected="true"]').getAttribute("aria-keyshortcuts"), key);
       assert(await page.locator(".panes").evaluate(el => el.scrollWidth <= el.clientWidth));
     }
+    assert(await page.locator(".sidebar").evaluate(el => el.scrollHeight <= el.clientHeight));
     await click(".back-home");
     await click("#edit-shortcuts");
     await click("#reset-shortcuts");
