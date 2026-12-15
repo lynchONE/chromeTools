@@ -16,7 +16,7 @@
 
 如果已经在旧目录覆盖升级，Chrome 可能同时保留旧 ID 和固定 ID 两条记录。[Chrome 启动时会跳过 ID 不匹配的目录](https://github.com/chromium/chromium/blob/159.0.8154.58/chrome/browser/extensions/installed_loader.cc#L342-L373)，因此手动加载能用，重启后却可能再次消失。**请勿移除已使用的固定 ID 版本**，也无需编辑浏览器配置。
 
-1. **Windows** 用户在原扩展目录双击 [修复重启后扩展消失-Windows.cmd](scripts/修复重启后扩展消失-Windows.cmd)。它为原目录创建一个独立入口 `%LOCALAPPDATA%\QuietPlayChromeTools-FixedID`，不会复制代码或覆盖同名目录。保留原目录和入口，热更新助手可继续绑定原目录。
+1. **Windows** 用户先更新到 v1.18.1 或更高版本。如果扩展已消失，可先手动加载原目录再热更新。双击原扩展目录下的 [scripts/修复重启后扩展消失-Windows.cmd](scripts/修复重启后扩展消失-Windows.cmd)。它为原目录创建一个独立入口 `%LOCALAPPDATA%\QuietPlayChromeTools-FixedID`，不会复制代码或覆盖同名目录。保留原目录和入口，热更新助手可继续绑定原目录。
 2. 在 `chrome://extensions` 点击「加载未打包的扩展程序」或「加载已解压的扩展程序」，选择脚本显示的完整路径。以后手动加载也使用这个入口。**macOS、Linux 或无法创建目录联接的用户**可将新版放入全新的独立目录并加载该目录。使用热更新时，在新目录重新安装对应平台的更新助手。
 3. 确认卡片上的 ID 与上方固定 ID 一致，保存工作后完全退出并重开 Chrome，核对扩展仍在且已启用。若只缺工具栏图标，可在拼图菜单中重新固定。
 
