@@ -1,7 +1,7 @@
 ﻿# 原页播放 Chrome 扩展 · Windows 原生热更新宿主（Chrome Native Messaging stdio 协议，零第三方依赖）
 $ErrorActionPreference = "Stop"
 
-$HOST_VERSION = "1.1.0"
+$HOST_VERSION = "1.1.1"
 $ALLOWED_REPO = "lynchONE/chromeTools"
 $HOST_DIR = Split-Path -Parent $MyInvocation.MyCommand.Path
 $EXT_DIR_FILE = Join-Path $HOST_DIR "ext-dir.txt"
@@ -195,10 +195,27 @@ function Test-IsProtectedPath([string]$relPath) {
   return $false
 }
 
+# Windows PowerShell 5.1 的 -Recurse 在过滤前就会访问 .git 深层路径。
+# 逐层判断，受保护目录连同其内容完全跳过。目录按先子后父的顺序返回。
+function Get-ManagedItems([string]$rootDir, [switch]$Directories) {
+  foreach ($item in (Get-ChildItem -LiteralPath $rootDir -Force)) {
+    if ($PROTECTED_NAMES -contains $item.Name) { continue }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      throw "扩展目录内含链接，请将新版解压到独立目录再安装更新助手：$($item.FullName)"
+    }
+    if ($item.PSIsContainer) {
+      Get-ManagedItems -rootDir $item.FullName -Directories:$Directories
+      if ($Directories) { $item }
+    } elseif (-not $Directories) {
+      $item
+    }
+  }
+}
+
 function Copy-TreeSnapshot([string]$srcDir, [string]$dstDir) {
   [System.IO.Directory]::CreateDirectory($dstDir) | Out-Null
   $srcPrefix = [System.IO.Path]::GetFullPath($srcDir).TrimEnd('\') + '\'
-  $files = Get-ChildItem -LiteralPath $srcDir -Recurse -File -Force
+  $files = Get-ManagedItems -rootDir $srcDir
   foreach ($f in $files) {
     $rel = $f.FullName.Substring($srcPrefix.Length)
     if (Test-IsProtectedPath $rel) { continue }
@@ -210,7 +227,7 @@ function Copy-TreeSnapshot([string]$srcDir, [string]$dstDir) {
 }
 
 function Remove-EmptyDirs([string]$rootDir) {
-  $dirs = @(Get-ChildItem -LiteralPath $rootDir -Recurse -Directory -Force | Sort-Object { $_.FullName.Length } -Descending)
+  $dirs = @(Get-ManagedItems -rootDir $rootDir -Directories)
   $prefix = [System.IO.Path]::GetFullPath($rootDir).TrimEnd('\') + '\'
   foreach ($d in $dirs) {
     $rel = $d.FullName.Substring($prefix.Length)
@@ -228,7 +245,7 @@ function Sync-ExtensionDirectory([string]$pkgRoot, [string]$extDir, [string]$bac
   $pkgPrefix = [System.IO.Path]::GetFullPath($pkgRoot).TrimEnd('\') + '\'
   $extPrefix = [System.IO.Path]::GetFullPath($extDir).TrimEnd('\') + '\'
 
-  $newFiles = @(Get-ChildItem -LiteralPath $pkgRoot -Recurse -File -Force)
+  $newFiles = @(Get-ManagedItems -rootDir $pkgRoot)
   $newRelSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
   $copiedCount = 0
 
@@ -245,7 +262,7 @@ function Sync-ExtensionDirectory([string]$pkgRoot, [string]$extDir, [string]$bac
     }
 
     # 删除新版本中已移除的旧托管文件（严格避开 .git / .idea / node_modules）
-    $oldFiles = @(Get-ChildItem -LiteralPath $extDir -Recurse -File -Force)
+    $oldFiles = @(Get-ManagedItems -rootDir $extDir)
     foreach ($of in $oldFiles) {
       $rel = $of.FullName.Substring($extPrefix.Length)
       if (Test-IsProtectedPath $rel) { continue }

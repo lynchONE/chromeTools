@@ -433,7 +433,7 @@ async function runWindowsHostProtocolTests() {
     const pingRes = await callHost({ action: "ping" });
     assert.equal(pingRes.ok, true, "Windows 原生更新宿主 ping 必须成功");
     assert.equal(pingRes.platform, "windows");
-    assert.equal(pingRes.hostVersion, "1.1.0");
+    assert.equal(pingRes.hostVersion, "1.1.1");
     assert.equal(pingRes.installedVersion, "1.15.0");
     assert.equal(fs.realpathSync.native(pingRes.extDir), fs.realpathSync.native(fakeExtDir));
 
@@ -452,6 +452,21 @@ async function runWindowsHostProtocolTests() {
     const badAction = await callHost({ action: "exec_shell" });
     assert.equal(badAction.ok, false);
     assert.match(badAction.error, /不支持/);
+
+    // 模拟收到带 .git 的压缩包，保护目录内的路径超过旧版 Windows 助手的遍历上限。
+    const longRef = path.join(tmpDir, "ext-sync", ".git", "refs", "codex", "turn-diffs",
+      "checkpoints", "a".repeat(80), "b".repeat(80), "ref");
+    assert.ok(longRef.length > 260);
+    await fsp.mkdir(path.dirname(longRef), { recursive: true });
+    await fsp.writeFile(longRef, "保留");
+    await fsp.mkdir(path.join(tmpDir, "pkg-new", ".git"), { recursive: true });
+    await fsp.writeFile(path.join(tmpDir, "pkg-new", ".git", "HEAD"), "不得写入");
+    const nested = path.join(tmpDir, "ext-sync", "nested", ".Git", "config");
+    await fsp.mkdir(path.dirname(nested), { recursive: true });
+    await fsp.writeFile(nested, "保留嵌套仓库");
+    const obsolete = path.join(tmpDir, "ext-sync", "obsolete", "child");
+    await fsp.mkdir(obsolete, { recursive: true });
+    await fsp.writeFile(path.join(obsolete, "old.js"), "旧文件");
 
     // H3：在临时目录中验证解压、同步和安装写入，不修改本机注册表
     const psTestScript = path.join(tmpDir, "verify-sync.ps1");
@@ -562,6 +577,12 @@ Write-Output "SYNC_AND_ZIPSLIP_OK"
       });
     });
     assert.match(psOut, /SYNC_AND_ZIPSLIP_OK/);
+    assert.equal(await fsp.readFile(longRef, "utf8"), "保留");
+    assert.equal(await fsp.readFile(path.join(tmpDir, "ext-sync", ".git", "HEAD"), "utf8"), "ref: refs/heads/main");
+    assert.ok(!fs.existsSync(path.join(tmpDir, "ext-bk", ".git")));
+    assert.equal(await fsp.readFile(nested, "utf8"), "保留嵌套仓库");
+    assert.ok(!fs.existsSync(path.join(tmpDir, "ext-sync", "obsolete")));
+    assert.equal(await fsp.readFile(path.join(tmpDir, "ext-bk", "obsolete", "child", "old.js"), "utf8"), "旧文件");
 
     // H4：从实际双击入口运行，覆盖 chcp 65001 下自检消息头误带 BOM 的情况。
     // 在临时副本中禁用注册表写入，并将助手安装目录隔离到临时目录。

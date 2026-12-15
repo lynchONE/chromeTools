@@ -211,8 +211,9 @@ Chrome 会提示网页访问权限，因为播放器可能嵌在另一个域名�
 扩展内置固定扩展 ID 公钥（`didapcllkbckpgjeogbhnibhkfhaphdp`）及跨平台 **Chrome Native Messaging** 本地热更新助手，支持在弹窗内检查 GitHub 仓库（`lynchONE/chromeTools`）最新版本并原地热更新重载：
 
 1. **首次安装（仅需操作一次，无需管理员权限）**：
-   - 解压本文件夹并在 `chrome://extensions` 中「加载已解压的扩展程序」。
+   - 将扩展解压到独立、长期保留的目录（如 `D:\chromeTools`）。在 `chrome://extensions` 中点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。不要直接从聊天软件的附件缓存加载，也不要把其他个人文件放入扩展目录。分享时请使用发布包或 GitHub 源码 ZIP，避免把本地隐藏的 `.git` 仓库和开发记录一起发出。
    - **Windows 用户**双击运行 `updater\安装更新助手-Windows.cmd`。安装程序使用系统自带的 PowerShell 5.1，无需 Git、Node 或 Python。它会将助手安装到 `%LOCALAPPDATA%\QuietPlayChromeToolsUpdater`，为 Chrome、Edge、Brave 和 Chromium 写入当前用户的注册表项，并自动检查通信。看到「自检通过」和「安装成功」即可。
+   - **Windows 更新报错，路径里有 `.git\refs`**：旧助手备份时可能因路径过长而失败。请将 [最新版 ZIP](https://github.com/lynchONE/chromeTools/archive/refs/heads/master.zip) 解压到新的短路径，保留原扩展，在同一 Chrome 个人资料中加载新目录。双击新目录的 `updater\安装更新助手-Windows.cmd`，确认自检显示助手 v1.1.1 或更高版本，回到扩展的版本详情点击「重新检测」核对绑定目录。无需删除 `.git` 或卸载扩展。v1.18.4 起随包提供的 Windows 助手会在进入受保护目录之前跳过它们。
    - 从 v1.15.1 起，**在 Windows 上重新安装**时会跳过内容相同的文件。旧文件被占用时，安装程序会自动重试约 1 秒，仍被占用就改在 `standby` 子目录安装完整助手。若备用文件也被占用，会再创建独立目录。看到「自动切换到备用目录」时请等待安装完成，无需关闭浏览器或删除文件。助手通过通信自检并确认绑定当前扩展后，安装程序才会切换并核对浏览器注册项。
    - **macOS 用户**：双击运行 `updater/安装更新助手-macOS.command`（纯 macOS 系统自带工具，不触发 Xcode CLT 弹窗，自动注册 Chrome / Edge / Brave / Chromium 本地宿主目录）。
    - **Linux 用户（含麒麟）**：在包含 `manifest.json` 的扩展根目录打开终端，运行 `bash updater/安装更新助手-Linux.sh`，不要加 `sudo`。需要系统 Python 3 和 rsync。看到「助手自检通过」和「安装成功」后，点击扩展左下角版本号 →「重新检测」，应显示「热更新助手已就绪（Linux）」及绑定目录。若仍显示旧版提示，先在扩展管理页重新加载扩展。

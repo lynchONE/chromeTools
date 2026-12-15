@@ -783,3 +783,8 @@
 
 - 侧栏第四项、详情标题和 Markdown 示例统一使用「搞鸡」。保留快捷键 `4` 和独角鲸云延迟榜入口。
 - 相关 JS 和 CJS 通过 `node --check`。弹窗、延迟榜核心逻辑、后台服务及浏览器界面测试均通过。
+
+## 第六十阶段：修复 Windows 更新助手遍历受保护目录时的长路径错误（v1.18.4）
+
+- 在临时目录用超过 260 个字符的 `.git\refs\codex\turn-diffs\checkpoints` 路径复现旧助手备份失败。Windows 助手升至 v1.1.1，备份、同步、清理和恢复时逐层排除受保护项，遇到未受保护的目录内链接时停止，保留下载来源限制、路径穿越校验和固定公钥。
+- README 补充旧助手无法自行更新时的手动恢复方法。通过 `node --check tests/extension-update.cjs`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs` 和 `tests/popup-ui.cjs`。测试覆盖深层 Git 引用、嵌套仓库、更新包内同名项、普通文件备份和过期目录清理。
