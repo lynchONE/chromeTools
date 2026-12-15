@@ -1,6 +1,82 @@
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+
+// 先启动旧清单，再覆盖磁盘文件，不重启浏览器，复现旧后台和新弹窗共存。
+async function testPendingReload() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "qp-reload-"));
+  const root = path.resolve(__dirname, "..");
+  let context;
+  try {
+    for (const file of await fs.readdir(root)) {
+      if (/\.(js|css|html)$/.test(file) || file === "icons") {
+        await fs.cp(path.join(root, file), path.join(dir, file), { recursive: true });
+      }
+    }
+    const manifest = require("../manifest.json");
+    const file = path.join(dir, "manifest.json");
+    await fs.writeFile(file, JSON.stringify({ ...manifest, version: "1.18.2" }));
+    context = await chromium.launchPersistentContext("", {
+      headless: true, executablePath: process.env.CHROMIUM_PATH,
+      args: ["--disable-extensions-except=" + dir, "--load-extension=" + dir,
+        "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"]
+    });
+    context.setDefaultTimeout(8000);
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({
+        [extensionUpdateCore.UPDATE_SETTINGS_KEY]: { autoCheck: false },
+        [extensionUpdateCore.UPDATE_DATA_KEY]: {
+          latestVersion: "1.18.5", lastCheckedAt: Date.now(),
+          lastError: "更新包版本不高于本地版本，请重新检查更新。",
+          helper: { status: "ready", installedVersion: "1.18.2", checkedAt: Date.now() }
+        }
+      });
+      chrome.runtime.sendNativeMessage = () => { throw Error("不应请求助手下载"); };
+    });
+    // Chromium 在重载时检查开发者模式。仅操作本测试的全新临时配置。
+    const manager = await context.newPage();
+    await manager.goto("chrome://extensions/");
+    const devMode = manager.locator("#devMode");
+    if (!await devMode.evaluate(el => el.checked)) await devMode.click();
+    await fs.writeFile(file, JSON.stringify(manifest));
+    const page = await context.newPage();
+    const url = new URL("/popup.html", worker.url()).href;
+    await page.goto(url);
+    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), "1.18.2");
+    await page.locator("#sidebar-update-btn").filter({ hasText: "待重新加载" }).click();
+    assert.match(await page.innerText("#update-subline"), /无需再次下载/);
+    assert.ok(await page.isHidden("#update-download-btn"));
+    assert.ok(await page.isHidden("#update-helper-box"));
+    const button = page.locator("#update-primary-btn").filter({ hasText: "重新加载扩展" });
+    await button.waitFor();
+    await Promise.all([
+      worker.waitForEvent("close", { timeout: 8000 }),
+      button.click().catch(error => { if (!page.isClosed()) throw error; })
+    ]);
+    const fresh = await context.newPage();
+    // 旧后台退出到新扩展完成注册之间，Chrome 会短暂拒绝访问扩展页。
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fresh.goto(url);
+        break;
+      } catch (error) {
+        if (attempt >= 30 || !error.message.includes("ERR_BLOCKED_BY_CLIENT")) throw error;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+    assert.equal(await fresh.evaluate(() => chrome.runtime.getManifest().version), manifest.version);
+    await fresh.locator("#sidebar-update-btn").click();
+    assert.doesNotMatch(await fresh.innerText("#update-subline"), /更新包版本不高于/);
+    assert.ok(await fresh.isHidden("#update-primary-btn"));
+    console.log("已验证磁盘覆盖后可直接重载，旧报错消失");
+  } finally {
+    await context?.close();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
 
 // 只在临时浏览器配置中使用本地示例，不访问签到站点。
 async function main() {
@@ -244,4 +320,4 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+testPendingReload().then(main).catch(error => { console.error(error); process.exitCode = 1; });

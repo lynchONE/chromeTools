@@ -326,6 +326,11 @@ async function applyExtensionUpdate() {
     const os = await detectPlatformOs();
     let { data, settings } = await loadUpdateState();
 
+    const local = extensionUpdateCore.summarizeUpdateState(data, currentVersion);
+    if (local.needsReload) {
+      return { ok: true, needsReload: true, currentVersion, platformOs: os, data, settings, summary: local };
+    }
+
     // 弹窗可能刚用缓存展示更新按钮。等待正在进行的补查，避免用旧目标覆盖新结果。
     if (activeUpdateCheckPromise || data.lastError || !data.latestVersion || !data.lastCheckedAt || Date.now() - data.lastCheckedAt > UPDATE_AUTO_COOLDOWN_MS) {
       const checked = await checkForExtensionUpdate({ silent: false, includeHelperPing: false, forApply: true });
@@ -347,7 +352,8 @@ async function applyExtensionUpdate() {
     if (!summaryBefore.hasUpdate) {
       return {
         ok: true,
-        alreadyLatest: true,
+        alreadyLatest: !summaryBefore.needsReload,
+        needsReload: summaryBefore.needsReload,
         currentVersion,
         platformOs: os,
         data,

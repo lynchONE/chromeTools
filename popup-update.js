@@ -45,6 +45,23 @@ async function setupUpdatePanel() {
 
   const manifest = chrome.runtime.getManifest();
   let currentVersion = extensionUpdateCore.normalizeVersion(manifest.version) || "0.0.0";
+  let localVersion = "";
+
+  // getManifest() 反映 Chrome 上次加载的版本，扩展自身的文件可能已被整包替换。
+  async function readLocalVersion() {
+    try {
+      const response = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" });
+      const file = await response.json();
+      if (response.ok && file.key === manifest.key) return extensionUpdateCore.parseBranchManifestInfo(file)?.version || "";
+    } catch {
+      // 无法读取本地清单时仍可使用助手报告的版本。
+    }
+    return "";
+  }
+
+  function getSummary() {
+    return summarizeUpdateState(stateData, currentVersion, localVersion);
+  }
   // 解压目录已覆盖时，弹窗可能已是新代码，而浏览器仍在运行旧清单和旧后台。
   let reloadReason = !manifest.permissions?.includes("nativeMessaging")
     ? "当前加载的扩展缺少本地通信权限，请重新加载扩展。"
@@ -75,36 +92,38 @@ async function setupUpdatePanel() {
   }
 
   function render() {
-    const summary = summarizeUpdateState(stateData, currentVersion);
+    const summary = getSummary();
     const hint = installerHintForPlatform(platformOs);
     const isBusy = busyChecking || busyProbing || busyApplying || stateData.checking || stateData.updating;
 
     // 两个入口共用提示，完整版本号放在悬停说明和更新详情中。
-    const updateLabel = "有新版本可更新";
+    const updateLabel = summary.needsReload ? "待重新加载" : "有新版本可更新";
+    const showNotice = summary.needsReload || summary.hasUpdate;
+    const targetVersion = summary.needsReload ? summary.diskVersion : summary.latestVersion;
     if (sidebarVerEl) {
-      sidebarVerEl.textContent = summary.hasUpdate ? updateLabel : `v${summary.currentVersion}`;
+      sidebarVerEl.textContent = showNotice ? updateLabel : `v${summary.currentVersion}`;
     }
     if (sidebarDotEl) {
-      sidebarDotEl.hidden = !summary.hasUpdate;
+      sidebarDotEl.hidden = !showNotice;
     }
-    sidebarBtn.classList.toggle("has-update", summary.hasUpdate);
-    sidebarBtn.title = summary.hasUpdate
+    sidebarBtn.classList.toggle("has-update", showNotice);
+    sidebarBtn.title = summary.needsReload ? summary.headline : summary.hasUpdate
       ? `发现新版本 v${summary.latestVersion}（当前 v${summary.currentVersion}），点击查看并更新`
       : `当前版本 v${summary.currentVersion} · 点击检查更新`;
 
     // 「本站设置」页底部入口同步
     if (purifyCheckBtn) {
-      purifyCheckBtn.textContent = summary.hasUpdate ? updateLabel : "检查更新";
-      purifyCheckBtn.classList.toggle("has-update", summary.hasUpdate);
+      purifyCheckBtn.textContent = showNotice ? updateLabel : "检查更新";
+      purifyCheckBtn.classList.toggle("has-update", showNotice);
       purifyCheckBtn.title = sidebarBtn.title;
     }
     if (purifyRowVerEl) {
-      purifyRowVerEl.textContent = summary.hasUpdate
-        ? `v${summary.currentVersion} → v${summary.latestVersion}`
+      purifyRowVerEl.textContent = showNotice
+        ? `v${summary.currentVersion} → v${targetVersion}`
         : `v${summary.currentVersion}`;
     }
     if (purifyRowHintEl) {
-      purifyRowHintEl.textContent = summary.hasUpdate
+      purifyRowHintEl.textContent = summary.needsReload ? summary.headline : summary.hasUpdate
         ? (summary.helperReady ? "助手已就绪，可一键热更新" : "点击查看更新方式")
         : (summary.helperReady ? "本地热更新助手已就绪" : "可点击检查 GitHub 最新版本");
     }
@@ -120,10 +139,10 @@ async function setupUpdatePanel() {
       );
     }
     if (verPillEl) {
-      verPillEl.textContent = summary.hasUpdate
-        ? `v${summary.currentVersion} → v${summary.latestVersion}`
+      verPillEl.textContent = showNotice
+        ? `v${summary.currentVersion} → v${targetVersion}`
         : `当前 v${summary.currentVersion}`;
-      verPillEl.className = "upd-ver-pill" + (summary.hasUpdate ? " is-accent" : "");
+      verPillEl.className = "upd-ver-pill" + (showNotice ? " is-accent" : "");
     }
     if (checkedMetaEl) {
       const sourceLabel = stateData.source === "release"
@@ -135,7 +154,7 @@ async function setupUpdatePanel() {
     }
 
     if (notesBox && notesEl) {
-      if (stateData.notes) {
+      if (stateData.notes && !summary.needsReload) {
         notesBox.hidden = false;
         notesEl.textContent = stateData.notes;
       } else {
@@ -145,6 +164,7 @@ async function setupUpdatePanel() {
 
     // 本地热更新助手卡片
     const helper = stateData.helper || {};
+    if (helperBox) helperBox.hidden = summary.needsReload;
     if (helperBox && helperDot && helperTitle && helperDesc) {
       helperDot.className = "hw-dot";
       if (reloadReason) {
@@ -180,7 +200,7 @@ async function setupUpdatePanel() {
       }
     }
     if (helperGuideBox && helperGuideText && helperScriptPathEl) {
-      helperGuideBox.hidden = Boolean(reloadReason) || helper.status === "ready" || helper.status === "mismatch";
+      helperGuideBox.hidden = Boolean(reloadReason) || summary.needsReload || helper.status === "ready" || helper.status === "mismatch";
       const linux = hint.platform === "linux";
       helperGuideText.textContent = linux
         ? "请在扩展根目录打开终端，运行以下命令："
@@ -201,7 +221,7 @@ async function setupUpdatePanel() {
         primaryActionBtn.hidden = false;
         primaryActionBtn.disabled = true;
         primaryActionBtn.textContent = "正在更新并重载…";
-      } else if (helper.status === "mismatch") {
+      } else if (summary.needsReload || helper.status === "mismatch") {
         primaryActionBtn.hidden = false;
         primaryActionBtn.disabled = isBusy;
         primaryActionBtn.textContent = "重新加载扩展";
@@ -219,6 +239,7 @@ async function setupUpdatePanel() {
     }
 
     if (checkNowBtn) {
+      checkNowBtn.hidden = summary.needsReload && !reloadReason;
       checkNowBtn.disabled = !reloadReason && isBusy;
       checkNowBtn.textContent = reloadReason ? "重新加载扩展" : (busyChecking || stateData.checking) ? "检查中…" : "检查更新";
     }
@@ -242,6 +263,8 @@ async function setupUpdatePanel() {
 
   async function loadState() {
     if (reloadReason) return;
+    // 先读本地清单，避免等待文件时用旧缓存盖掉后台刚完成的检查结果。
+    localVersion = await readLocalVersion();
     const res = await requestUpdate("get-state");
     if (!res?.ok) return;
     currentVersion = res.currentVersion || currentVersion;
@@ -308,11 +331,11 @@ async function setupUpdatePanel() {
 
   async function runApply() {
     if (busyApplying || busyChecking) return;
-    if (stateData.helper.status === "mismatch") {
+    const summary = getSummary();
+    if (summary.needsReload || stateData.helper.status === "mismatch") {
       chrome.runtime.reload();
       return;
     }
-    const summary = summarizeUpdateState(stateData, currentVersion);
     if (summary.hasUpdate && !summary.helperReady) {
       openExternal({ target: "download", url: stateData.downloadUrl });
       return;
@@ -320,6 +343,11 @@ async function setupUpdatePanel() {
     busyApplying = true;
     render();
     try {
+      localVersion = await readLocalVersion();
+      if (getSummary().needsReload) {
+        chrome.runtime.reload();
+        return;
+      }
       const res = await requestUpdate("apply");
       if (res?.data) {
         stateData = extensionUpdateCore.normalizeUpdateData(res.data);
@@ -329,7 +357,9 @@ async function setupUpdatePanel() {
         showToolStatus(res?.error || "热更新失败，请重试或手动下载覆盖。", { tone: "error" });
         return;
       }
-      if (res.reloading) {
+      if (res.needsReload) {
+        chrome.runtime.reload();
+      } else if (res.reloading) {
         showToolStatus(`已更新至 v${res.version}，扩展正在自动重载…`);
       } else if (res.alreadyLatest) {
         showToolStatus(`当前 v${currentVersion} 已是最新版本。`);
@@ -354,7 +384,7 @@ async function setupUpdatePanel() {
     if (!dialog.open) dialog.showModal();
     // 与打开主页共用后台的开关、缓存和检查间隔。
     await loadState();
-    if (reloadReason) return;
+    if (reloadReason || getSummary().needsReload) return;
     const helperStale = !stateData.helper?.checkedAt || Date.now() - stateData.helper.checkedAt > 30 * 1000;
     if ((helperStale || stateData.helper.status === "mismatch") && !stateData.updating) void reprobeHelper(true);
   }

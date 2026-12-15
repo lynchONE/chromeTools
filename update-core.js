@@ -283,11 +283,16 @@
     };
   }
 
-  function summarizeUpdateState(data, currentVersion) {
+  function summarizeUpdateState(data, currentVersion, localVersion = "") {
     const safe = normalizeUpdateData(data);
     const curVer = normalizeVersion(currentVersion) || "0.0.0";
-    const hasUpdate = Boolean(safe.latestVersion && compareVersions(safe.latestVersion, curVer) > 0);
-    const helperReady = safe.helper.status === "ready";
+    // 旧后台会把磁盘版本更高的助手也标为 ready。优先使用当前扩展自身的清单。
+    const diskVersion = normalizeVersion(localVersion) || safe.helper.installedVersion;
+    const needsReload = compareVersions(diskVersion, curVer) > 0;
+    const hasUpdate = !needsReload && compareVersions(safe.latestVersion, curVer) > 0;
+    const helperReady = !needsReload && safe.helper.status === "ready";
+    const obsoleteError = safe.latestVersion && compareVersions(curVer, safe.latestVersion) >= 0
+      && safe.lastError.startsWith("更新包版本不高于本地版本");
     const recentJustUpdated = Boolean(
       safe.justUpdated.toVersion &&
       compareVersions(safe.justUpdated.toVersion, curVer) === 0 &&
@@ -305,12 +310,16 @@
       badge = "更新中";
       headline = `正在更新至 v${safe.latestVersion || "最新版"}…`;
       subline = safe.updateProgress || "正在下载最新代码包并校验，请稍候…";
+    } else if (needsReload) {
+      tone = "reload";
+      headline = `本地已有 v${diskVersion}，等待重载`;
+      subline = `浏览器仍在运行 v${curVer}。点击「重新加载扩展」即可生效，无需再次下载。`;
     } else if (safe.checking) {
       tone = "checking";
       badge = "检查中";
       headline = "正在检查最新版本…";
       subline = `正在连接 GitHub（${GITHUB_REPO_SLUG}）`;
-    } else if (safe.lastError) {
+    } else if (safe.lastError && !obsoleteError) {
       tone = "error";
       headline = hasUpdate ? "上次发现新版本 v" + safe.latestVersion : headline;
       subline = safe.lastError;
@@ -347,6 +356,8 @@
 
     return {
       currentVersion: curVer,
+      needsReload,
+      diskVersion,
       latestVersion: safe.latestVersion,
       hasUpdate,
       helperReady,

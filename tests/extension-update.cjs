@@ -81,6 +81,19 @@ function runCoreTests() {
   assert.equal(avail.helperReady, true);
   assert.equal(avail.tone, "available");
   assert.equal(core.summarizeUpdateState({ latestVersion: "1.15.1" }, "1.15.2").tone, "ahead");
+  const pending = {
+    latestVersion: "1.18.5",
+    lastError: "更新包版本不高于本地版本，请重新检查更新。",
+    helper: { status: "ready", installedVersion: "1.18.5" }
+  };
+  const reload = core.summarizeUpdateState(pending, "1.18.2");
+  assert.equal(reload.needsReload, true);
+  assert.equal(reload.hasUpdate, false);
+  assert.match(reload.subline, /无需再次下载/);
+  assert.equal(core.summarizeUpdateState(pending, "1.18.5").needsReload, false);
+  assert.notEqual(core.summarizeUpdateState(pending, "1.18.5").tone, "error");
+  assert.equal(core.summarizeUpdateState({}, "1.18.2", "1.18.6").needsReload, true);
+  assert.equal(core.summarizeUpdateState(pending, "1.18.2", "1.18.2").needsReload, false);
 }
 
 async function runServiceTests() {
@@ -163,6 +176,22 @@ async function runServiceTests() {
   function makeResp(status, body) {
     const text = typeof body === "string" ? body : JSON.stringify(body);
     return { ok: status >= 200 && status < 300, status, text: async () => text };
+  }
+
+  // 旧后台曾把已落盘的新版标成可安装。断网时也应直接返回重载提示。
+  {
+    let requests = 0;
+    const { message, storageMap } = createSandbox({
+      currentVersion: "1.18.2",
+      fetchImpl: async () => { requests++; throw Error("离线"); },
+      nativeImpl: async () => { requests++; throw Error("不应再次覆盖"); }
+    });
+    storageMap.set(core.UPDATE_DATA_KEY, {
+      latestVersion: "1.18.5", helper: { status: "ready", installedVersion: "1.18.5" },
+      lastError: "更新包版本不高于本地版本，请重新检查更新。"
+    });
+    assert.equal((await message("apply")).needsReload, true);
+    assert.equal(requests, 0);
   }
 
   // 从每日闹钟迁移，模拟浏览器启动、打开主页、定时唤醒与网络恢复。
