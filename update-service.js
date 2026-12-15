@@ -2,6 +2,8 @@
 
 let activeUpdateCheckPromise = null;
 let activeUpdateApplyPromise = null;
+let activeHelperPingPromise = null;
+let pendingUpdateWrite = Promise.resolve();
 const UPDATE_CHECK_PERIOD_MINUTES = 15;
 const UPDATE_AUTO_COOLDOWN_MS = 60 * 1000;
 
@@ -38,6 +40,18 @@ async function loadUpdateState() {
 
 async function saveUpdateData(data) {
   await chrome.storage.local.set({ [extensionUpdateCore.UPDATE_DATA_KEY]: data }).catch(() => {});
+}
+
+// 版本检查和本地探测独立完成。只合并各自负责的字段，避免后返回的请求写回旧快照。
+function patchUpdateData(fields) {
+  const write = pendingUpdateWrite.then(async () => {
+    const { data } = await loadUpdateState();
+    const next = extensionUpdateCore.normalizeUpdateData({ ...data, ...fields });
+    await saveUpdateData(next);
+    return next;
+  });
+  pendingUpdateWrite = write.catch(() => {});
+  return write;
 }
 
 async function saveUpdateSettings(partial) {
@@ -85,18 +99,18 @@ async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 12000) {
 }
 
 async function fetchBranchManifest() {
-  // 优先读取公开的版本文件，不消耗 Release API 配额。仅在原始文件不可用时改用同一分支的内容接口。
+  // 原始文件即使返回 200，也可能还停在上次发布。两个入口并行核对，单个失败仍可用。
   const sources = [
-    [`${extensionUpdateCore.GITHUB_MANIFEST_RAW_URL}?t=${Date.now()}`, "application/json"],
-    [extensionUpdateCore.GITHUB_MANIFEST_API, "application/vnd.github.raw+json"]
+    [extensionUpdateCore.GITHUB_MANIFEST_API, "application/vnd.github.raw+json"],
+    [`${extensionUpdateCore.GITHUB_MANIFEST_RAW_URL}?t=${Date.now()}`, "application/json"]
   ];
-  let result;
-  for (const [url, Accept] of sources) {
-    result = await fetchJsonWithTimeout(url, { Accept }, 6000)
-      .catch(error => ({ ok: false, status: 0, error: error.message }));
-    if (result.ok && extensionUpdateCore.parseBranchManifestInfo(result.json)) break;
-  }
-  return result;
+  const results = await Promise.all(sources.map(([url, Accept]) =>
+    fetchJsonWithTimeout(url, { Accept }, 6000)
+      .catch(error => ({ ok: false, status: 0, error: error.message }))
+  ));
+  const valid = results.filter(r => r.ok && extensionUpdateCore.parseBranchManifestInfo(r.json));
+  return valid.sort((a, b) => extensionUpdateCore.compareVersions(b.json.version, a.json.version))[0]
+    || results[0];
 }
 
 function sendNativeUpdaterMessage(payload) {
@@ -126,7 +140,14 @@ function sendNativeUpdaterMessage(payload) {
   });
 }
 
-async function pingNativeUpdater({ persist = true } = {}) {
+function pingNativeUpdater() {
+  if (!activeHelperPingPromise) {
+    activeHelperPingPromise = probeNativeUpdater().finally(() => { activeHelperPingPromise = null; });
+  }
+  return activeHelperPingPromise;
+}
+
+async function probeNativeUpdater() {
   const now = Date.now();
   let helperState;
   let timer;
@@ -138,14 +159,21 @@ async function pingNativeUpdater({ persist = true } = {}) {
       })
     ]);
     if (res && res.ok) {
-      const outdated = extensionUpdateCore.compareVersions(res.hostVersion, "1.1.0") < 0;
+      const minimum = res.platform === "linux" ? "1.1.0" : "1.1.2";
+      const outdated = extensionUpdateCore.compareVersions(res.hostVersion, minimum) < 0;
+      const current = getCurrentExtensionVersion();
+      const mismatch = res.installedVersion && res.installedVersion !== current;
       helperState = {
-        status: outdated ? "outdated" : "ready",
+        status: outdated ? "outdated" : mismatch ? "mismatch" : "ready",
         hostVersion: String(res.hostVersion || "1.0.0"),
         platform: String(res.platform || ""),
         extDir: String(res.extDir || ""),
         installedVersion: extensionUpdateCore.normalizeVersion(res.installedVersion || ""),
-        detail: outdated ? "当前助手不支持 master 分支，请在新版扩展目录重新运行一次安装脚本。" : "本地热更新助手已连接就绪",
+        detail: outdated
+          ? `助手 v${res.hostVersion || "未知"} 需要升级到 v${minimum} 或更高版本。请在当前扩展目录重新运行安装脚本。`
+          : mismatch
+            ? `绑定目录是 v${res.installedVersion}，浏览器运行的是 v${current}。请先重新加载扩展，若仍不一致，请核对目录并重新安装助手。`
+            : "本地热更新助手已连接就绪",
         checkedAt: now
       };
     } else {
@@ -175,41 +203,34 @@ async function pingNativeUpdater({ persist = true } = {}) {
     clearTimeout(timer);
   }
 
-  if (persist) {
-    const { data } = await loadUpdateState();
-    data.helper = helperState;
-    await saveUpdateData(data);
-  }
   return helperState;
 }
 
-async function checkForExtensionUpdate({ silent = false, includeHelperPing = true } = {}) {
+async function refreshUpdateHelper() {
+  const helper = await pingNativeUpdater();
+  if (!activeUpdateApplyPromise) await patchUpdateData({ helper });
+  return helper;
+}
+
+async function checkForExtensionUpdate({ silent = false, includeHelperPing = true, forApply = false } = {}) {
   if (activeUpdateCheckPromise) return activeUpdateCheckPromise;
+  if (activeUpdateApplyPromise && !forApply) return { ok: false, error: "正在热更新，请稍候。" };
 
   activeUpdateCheckPromise = (async () => {
     const { data: prevData, settings } = await loadUpdateState();
     const currentVersion = getCurrentExtensionVersion();
     const os = await detectPlatformOs();
 
-    const working = extensionUpdateCore.normalizeUpdateData({
-      ...prevData,
-      checking: true,
-      lastError: ""
-    });
-    if (!silent) {
-      await saveUpdateData(working);
-    }
-
+    if (!silent) await patchUpdateData({ checking: true, lastError: "" });
     try {
-      const [releaseRes, manifestRes, helperState] = await Promise.all([
+      const [releaseRes, manifestRes] = await Promise.all([
         fetchJsonWithTimeout(
           extensionUpdateCore.GITHUB_LATEST_RELEASE_API,
           { Accept: "application/vnd.github+json" },
           12000
         ).catch(err => ({ ok: false, status: 0, error: err?.message || "" })),
         fetchBranchManifest(),
-        // 先把本地检测结果发给弹窗，避免 GitHub 响应慢时助手一直显示未检测。
-        includeHelperPing ? pingNativeUpdater({ persist: true }) : Promise.resolve(prevData.helper)
+        includeHelperPing ? refreshUpdateHelper() : null
       ]);
 
       const releaseCand = releaseRes?.ok ? extensionUpdateCore.parseReleaseInfo(releaseRes.json) : null;
@@ -223,28 +244,11 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
           : rateLimited
             ? "GitHub 暂时限制了版本查询，请稍后再试。"
             : (manifestRes.error || releaseRes?.error || "未能读取 master 分支的版本号和 GitHub Release。");
-        const failedData = extensionUpdateCore.normalizeUpdateData({
-          ...prevData,
-          checking: false,
-          lastCheckedAt: Date.now(),
-          lastError: errMsg,
-          helper: helperState
-        });
-        await saveUpdateData(failedData);
-        return {
-          ok: false,
-          error: errMsg,
-          currentVersion,
-          platformOs: os,
-          data: failedData,
-          settings,
-          summary: extensionUpdateCore.summarizeUpdateState(failedData, currentVersion)
-        };
+        throw new Error(errMsg);
       }
 
       const now = Date.now();
-      const nextData = extensionUpdateCore.normalizeUpdateData({
-        ...prevData,
+      const fields = {
         latestVersion: best.version,
         source: best.source,
         refType: best.refType,
@@ -256,22 +260,19 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
         downloadUrl: best.downloadUrl,
         lastCheckedAt: now,
         lastError: "",
-        checking: false,
-        helper: helperState
-      });
+        checking: false
+      };
 
-      const summary = extensionUpdateCore.summarizeUpdateState(nextData, currentVersion);
       if (
         silent &&
-        summary.hasUpdate &&
+        extensionUpdateCore.compareVersions(best.version, currentVersion) > 0 &&
         settings.autoCheck && settings.notifyOnUpdate &&
-        nextData.notifiedVersion !== best.version &&
+        prevData.notifiedVersion !== best.version &&
         chrome.notifications?.create &&
         (await loadUpdateState()).settings.autoCheck
       ) {
-        nextData.notifiedVersion = best.version;
         const notifyId = `${extensionUpdateCore.UPDATE_NOTIFY_PREFIX}${best.version}:${now}`;
-        const body = helperState.status === "ready"
+        const body = prevData.helper.status === "ready"
           ? `检测到新版本 v${best.version}（当前 v${currentVersion}），打开扩展点击「立即更新」即可热更新生效。`
           : `检测到新版本 v${best.version}（当前 v${currentVersion}），打开扩展查看更新内容与下载方式。`;
         await chrome.notifications.create(notifyId, {
@@ -280,10 +281,11 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
           title: `原页播放发现新版本 v${best.version}`,
           message: body,
           priority: 1
-        }).catch(() => {});
+        }).then(() => { fields.notifiedVersion = best.version; }).catch(() => {});
       }
 
-      await saveUpdateData(nextData);
+      const nextData = await patchUpdateData(fields);
+      const summary = extensionUpdateCore.summarizeUpdateState(nextData, currentVersion);
       return {
         ok: true,
         currentVersion,
@@ -294,13 +296,11 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
       };
     } catch (error) {
       const errMsg = error?.message || "检查更新失败，请稍后重试。";
-      const failedData = extensionUpdateCore.normalizeUpdateData({
-        ...prevData,
+      const failedData = await patchUpdateData({
         checking: false,
         lastCheckedAt: Date.now(),
         lastError: errMsg
       });
-      await saveUpdateData(failedData);
       return {
         ok: false,
         error: errMsg,
@@ -318,7 +318,7 @@ async function checkForExtensionUpdate({ silent = false, includeHelperPing = tru
   return activeUpdateCheckPromise;
 }
 
-async function applyExtensionUpdate({ force = false } = {}) {
+async function applyExtensionUpdate() {
   if (activeUpdateApplyPromise) return activeUpdateApplyPromise;
 
   activeUpdateApplyPromise = (async () => {
@@ -327,10 +327,10 @@ async function applyExtensionUpdate({ force = false } = {}) {
     let { data, settings } = await loadUpdateState();
 
     // 弹窗可能刚用缓存展示更新按钮。等待正在进行的补查，避免用旧目标覆盖新结果。
-    if (activeUpdateCheckPromise || !data.latestVersion || !data.lastCheckedAt || Date.now() - data.lastCheckedAt > 10 * 60 * 1000) {
-      const checked = await checkForExtensionUpdate({ silent: false, includeHelperPing: true });
+    if (activeUpdateCheckPromise || data.lastError || !data.latestVersion || !data.lastCheckedAt || Date.now() - data.lastCheckedAt > UPDATE_AUTO_COOLDOWN_MS) {
+      const checked = await checkForExtensionUpdate({ silent: false, includeHelperPing: false, forApply: true });
       data = checked.data;
-      if (!checked.ok && !force) {
+      if (!checked.ok) {
         return {
           ok: false,
           error: checked.error || "检查最新版本失败，无法启动热更新。",
@@ -344,7 +344,7 @@ async function applyExtensionUpdate({ force = false } = {}) {
     }
 
     const summaryBefore = extensionUpdateCore.summarizeUpdateState(data, currentVersion);
-    if (!force && !summaryBefore.hasUpdate) {
+    if (!summaryBefore.hasUpdate) {
       return {
         ok: true,
         alreadyLatest: true,
@@ -357,7 +357,7 @@ async function applyExtensionUpdate({ force = false } = {}) {
     }
 
     // 执行前再确认一次本地更新助手连接状态
-    const helper = await pingNativeUpdater({ persist: false });
+    const helper = await pingNativeUpdater();
     data.helper = helper;
     if (helper.status !== "ready") {
       await saveUpdateData(data);
@@ -386,11 +386,18 @@ async function applyExtensionUpdate({ force = false } = {}) {
         action: "update",
         refType,
         ref,
-        expectedVersion: data.latestVersion || ""
+        currentVersion,
+        expectedVersion: data.latestVersion
       });
 
-      if (!resp || !resp.ok) {
-        const errText = resp?.error || "本地更新助手未能完成覆盖安装，请重试。";
+      // master 是移动分支，检查后又发布的整包可以直接安装。标签必须与检查结果相同。
+      const installedVer = extensionUpdateCore.parseBranchManifestInfo(resp)?.version;
+      const matches = installedVer === data.latestVersion ||
+        (refType === "branch" && extensionUpdateCore.compareVersions(installedVer, data.latestVersion) > 0);
+      if (!resp?.ok || !matches) {
+        const errText = resp?.ok
+          ? "助手返回的版本与目标不一致，请核对绑定目录并重新检查更新。"
+          : resp?.error || "本地更新助手未能完成覆盖安装，请重试。";
         data.updating = false;
         data.updateProgress = "";
         data.lastError = errText;
@@ -406,16 +413,15 @@ async function applyExtensionUpdate({ force = false } = {}) {
         };
       }
 
-      const installedVer = extensionUpdateCore.normalizeVersion(resp.version || data.latestVersion || currentVersion);
       const finishedData = extensionUpdateCore.normalizeUpdateData({
         ...data,
         updating: false,
         updateProgress: "",
-        lastError: "",
-        latestVersion: installedVer || data.latestVersion,
+        lastError: resp.warning || "",
+        latestVersion: installedVer,
         helper: {
           ...data.helper,
-          installedVersion: installedVer || data.helper.installedVersion,
+          installedVersion: installedVer,
           checkedAt: Date.now()
         },
         justUpdated: {
@@ -557,14 +563,14 @@ function handleExtensionUpdateMessage(message, respond) {
   }
 
   if (message.type === "quiet-play:update-ping-helper") {
-    Promise.all([pingNativeUpdater({ persist: false }), detectPlatformOs()])
+    if (activeUpdateApplyPromise) {
+      respond({ ok: false, error: "正在热更新，请稍候。" });
+      return true;
+    }
+    Promise.all([refreshUpdateHelper(), detectPlatformOs()])
       .then(async ([helper, platformOs]) => {
-        // 版本检查和助手检测可能同时完成，避免用检测前的旧版本信息覆盖新结果。
-        if (activeUpdateCheckPromise) await activeUpdateCheckPromise;
         const { data, settings } = await loadUpdateState();
         const currentVersion = getCurrentExtensionVersion();
-        data.helper = helper;
-        await saveUpdateData(data);
         respond({
           ok: true,
           currentVersion,
@@ -580,7 +586,7 @@ function handleExtensionUpdateMessage(message, respond) {
   }
 
   if (message.type === "quiet-play:update-apply") {
-    applyExtensionUpdate({ force: Boolean(message.force) })
+    applyExtensionUpdate()
       .then(respond)
       .catch(() => respond({ ok: false, error: "执行一键热更新失败，请稍后重试。" }));
     return true;

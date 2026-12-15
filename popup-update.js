@@ -155,8 +155,12 @@ async function setupUpdatePanel() {
         helperDot.classList.add("is-online");
         helperTitle.textContent = `热更新助手已就绪（${installerHintForPlatform(helper.platform || platformOs).label}）`;
         helperDesc.textContent = helper.extDir
-          ? `已绑定目录：${helper.extDir}`
+          ? `${helper.hostVersion ? "助手 v" + helper.hostVersion + " · " : ""}已绑定目录：${helper.extDir}`
           : "点击「立即更新」即可自动下载并热重载扩展。";
+      } else if (helper.status === "mismatch") {
+        helperDot.classList.add("is-warn");
+        helperTitle.textContent = "请核对助手绑定目录";
+        helperDesc.textContent = helper.extDir;
       } else if (helper.status === "outdated") {
         helperDot.classList.add("is-warn");
         helperTitle.textContent = "已检测到旧版热更新助手";
@@ -168,14 +172,15 @@ async function setupUpdatePanel() {
       } else if (helper.status === "error") {
         helperDot.classList.add("is-warn");
         helperTitle.textContent = "热更新助手连接异常";
-        helperDesc.textContent = helper.detail || "请重试检测或重新运行注册脚本。";
+        helperDesc.textContent = (helper.detail || "请重试检测或重新运行注册脚本。")
+          + (helper.extDir ? ` 绑定目录：${helper.extDir}` : "");
       } else {
         helperTitle.textContent = "本地热更新助手状态未检测";
         helperDesc.textContent = "点击「检查更新」或「重新检测」确认是否已就绪。";
       }
     }
     if (helperGuideBox && helperGuideText && helperScriptPathEl) {
-      helperGuideBox.hidden = Boolean(reloadReason) || helper.status === "ready";
+      helperGuideBox.hidden = Boolean(reloadReason) || helper.status === "ready" || helper.status === "mismatch";
       const linux = hint.platform === "linux";
       helperGuideText.textContent = linux
         ? "请在扩展根目录打开终端，运行以下命令："
@@ -196,6 +201,10 @@ async function setupUpdatePanel() {
         primaryActionBtn.hidden = false;
         primaryActionBtn.disabled = true;
         primaryActionBtn.textContent = "正在更新并重载…";
+      } else if (helper.status === "mismatch") {
+        primaryActionBtn.hidden = false;
+        primaryActionBtn.disabled = isBusy;
+        primaryActionBtn.textContent = "重新加载扩展";
       } else if (summary.hasUpdate && summary.helperReady) {
         primaryActionBtn.hidden = false;
         primaryActionBtn.disabled = isBusy;
@@ -299,6 +308,10 @@ async function setupUpdatePanel() {
 
   async function runApply() {
     if (busyApplying || busyChecking) return;
+    if (stateData.helper.status === "mismatch") {
+      chrome.runtime.reload();
+      return;
+    }
     const summary = summarizeUpdateState(stateData, currentVersion);
     if (summary.hasUpdate && !summary.helperReady) {
       openExternal({ target: "download", url: stateData.downloadUrl });
@@ -343,7 +356,7 @@ async function setupUpdatePanel() {
     await loadState();
     if (reloadReason) return;
     const helperStale = !stateData.helper?.checkedAt || Date.now() - stateData.helper.checkedAt > 30 * 1000;
-    if (helperStale) void reprobeHelper(true);
+    if ((helperStale || stateData.helper.status === "mismatch") && !stateData.updating) void reprobeHelper(true);
   }
 
   sidebarBtn.addEventListener("click", openDialog);

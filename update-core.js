@@ -73,7 +73,8 @@
       return ref === GITHUB_BRANCH;
     }
     if (refType === "tag") {
-      return typeof ref === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(ref);
+      return typeof ref === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(ref)
+        && !ref.includes("..") && !ref.startsWith(".") && !ref.endsWith(".") && !ref.endsWith(".lock");
     }
     return false;
   }
@@ -99,7 +100,7 @@
   }
 
   function parseReleaseInfo(releaseJson) {
-    if (!releaseJson || typeof releaseJson !== "object" || releaseJson.draft) return null;
+    if (!releaseJson || typeof releaseJson !== "object" || releaseJson.draft || releaseJson.prerelease) return null;
     const tagName = typeof releaseJson.tag_name === "string" ? releaseJson.tag_name.trim() : "";
     const version = normalizeVersion(tagName) || normalizeVersion(releaseJson.name);
     if (!version || !validateUpdateRef("tag", tagName)) return null;
@@ -121,8 +122,10 @@
 
   function parseBranchManifestInfo(manifestJson) {
     if (!manifestJson || typeof manifestJson !== "object") return null;
-    const version = normalizeVersion(manifestJson.version);
-    if (!version) return null;
+    const version = manifestJson.version;
+    if (typeof version !== "string" || !/^\d+(?:\.\d+){0,3}$/.test(version)
+      || version.split(".").some(n => Number(n) > 65535 || String(Number(n)) !== n)
+      || compareVersions(version, "0") <= 0) return null;
     return {
       version,
       tagName: "",
@@ -165,7 +168,7 @@
       updateProgress: "",
       notifiedVersion: "",
       helper: {
-        status: "unknown", // unknown | ready | outdated | not_installed | forbidden | error
+        status: "unknown", // unknown | ready | outdated | mismatch | not_installed | forbidden | error
         hostVersion: "",
         platform: "",
         extDir: "",
@@ -185,7 +188,8 @@
     const base = defaultUpdateData();
     if (!raw || typeof raw !== "object") return base;
     // 切换发布分支后不能沿用旧分支的版本、检查时间和 ZIP 地址。
-    if (raw.refType === "branch" && raw.ref && raw.ref !== GITHUB_BRANCH) {
+    if ((raw.refType === "branch" && raw.ref && raw.ref !== GITHUB_BRANCH)
+      || (raw.refType === "tag" && !validateUpdateRef("tag", raw.ref))) {
       raw = { helper: raw.helper, justUpdated: raw.justUpdated };
     }
     const h = raw.helper && typeof raw.helper === "object" ? raw.helper : {};
@@ -203,9 +207,7 @@
       notes: typeof raw.notes === "string" ? raw.notes : "",
       publishedAt: typeof raw.publishedAt === "string" ? raw.publishedAt : "",
       pageUrl: typeof raw.pageUrl === "string" && /^https:\/\/github\.com\//i.test(raw.pageUrl) ? raw.pageUrl : GITHUB_REPO_URL,
-      downloadUrl: typeof raw.downloadUrl === "string" && /^https:\/\/(codeload\.)?github\.com\//i.test(raw.downloadUrl)
-        ? raw.downloadUrl
-        : buildDownloadUrl(ref ? refType : "branch", ref || GITHUB_BRANCH),
+      downloadUrl: buildDownloadUrl(refType, ref),
       lastCheckedAt: Number.isFinite(Number(raw.lastCheckedAt)) ? Number(raw.lastCheckedAt) : 0,
       lastError: typeof raw.lastError === "string" ? raw.lastError : "",
       checking: Boolean(raw.checking),
@@ -213,7 +215,7 @@
       updateProgress: typeof raw.updateProgress === "string" ? raw.updateProgress : "",
       notifiedVersion: normalizeVersion(raw.notifiedVersion),
       helper: {
-        status: ["unknown", "ready", "outdated", "not_installed", "forbidden", "error"].includes(h.status) ? h.status : "unknown",
+        status: ["unknown", "ready", "outdated", "mismatch", "not_installed", "forbidden", "error"].includes(h.status) ? h.status : "unknown",
         hostVersion: typeof h.hostVersion === "string" ? h.hostVersion : "",
         platform: typeof h.platform === "string" ? h.platform : "",
         extDir: typeof h.extDir === "string" ? h.extDir : "",
@@ -308,6 +310,14 @@
       badge = "检查中";
       headline = "正在检查最新版本…";
       subline = `正在连接 GitHub（${GITHUB_REPO_SLUG}）`;
+    } else if (safe.lastError) {
+      tone = "error";
+      headline = hasUpdate ? "上次发现新版本 v" + safe.latestVersion : headline;
+      subline = safe.lastError;
+    } else if (safe.helper.status === "mismatch") {
+      tone = "error";
+      headline = "浏览器和绑定目录的版本不一致";
+      subline = safe.helper.detail;
     } else if (hasUpdate) {
       tone = "available";
       badge = `v${safe.latestVersion}`;
@@ -315,11 +325,6 @@
       subline = helperReady
         ? `当前 v${curVer}，已连接本地热更新助手，点击即可一键热更新并重载。`
         : `当前 v${curVer}，安装一次本地助手即可一键热更新，也可直接下载覆盖。`;
-    } else if (safe.lastError) {
-      tone = "error";
-      badge = "";
-      headline = `当前版本 v${curVer}`;
-      subline = safe.lastError;
     } else if (safe.latestVersion && compareVersions(curVer, safe.latestVersion) > 0) {
       tone = "ahead";
       headline = `本地版本 v${curVer} 领先`;

@@ -106,7 +106,8 @@ class LinuxUpdater(unittest.TestCase):
         message = dict(action='update', refType='branch', ref='master', expectedVersion='2.0.0')
 
         def download(url, target):
-            self.assertEqual(url, 'https://codeload.github.com/lynchONE/chromeTools/zip/refs/heads/master')
+            self.assertIn(url, ['https://codeload.github.com/lynchONE/chromeTools/zip/refs/heads/master',
+                                'https://codeload.github.com/lynchONE/chromeTools/zip/refs/tags/v1.9.9'])
             shutil.copyfile(archive, target)
 
         def build(key):
@@ -126,11 +127,16 @@ class LinuxUpdater(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '公钥'):
                 handle(message)
             build(self.manifest['key'])
+            for changed in [dict(expectedVersion='2.0.1'), dict(currentVersion='1.0.1'),
+                            dict(refType='tag', ref='v1.9.9', expectedVersion='1.9.9')]:
+                with self.assertRaisesRegex(ValueError, '不一致'):
+                    handle(dict(message, **changed))
+            self.assertEqual(host['version_parts']('1.2'), host['version_parts']('1.2.0.0'))
             with patch.dict(handle.__globals__, sync=fail_after_sync), self.assertRaisesRegex(ValueError, '已恢复'):
                 handle(message)
             self.assertEqual((self.root / 'old.js').read_text(), 'old')
             self.assertFalse((self.root / 'new.js').exists())
-            self.assertEqual(handle(message)['version'], '2.0.0')
+            self.assertEqual(handle(dict(message, expectedVersion='1.9.9'))['version'], '2.0.0')
         self.assertEqual(self.send(action='ping')['installedVersion'], '2.0.0')
         self.assertFalse((self.root / 'old.js').exists())
         self.assertEqual((self.root / 'new.js').read_text(), 'new')

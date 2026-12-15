@@ -180,6 +180,15 @@ async function main() {
     await settings.filter({ hasText: "有新版本可更新" }).waitFor();
     await settings.click();
     await page.locator("#update-primary-btn").filter({ hasText: "立即热更新至 v99.1.2" }).waitFor();
+    await worker.evaluate(() => chrome.storage.local.set({
+      "quiet-play:extension-update:data": {
+        latestVersion: "99.1.2", lastCheckedAt: Date.now(),
+        helper: { status: "mismatch", extDir: "测试绑定目录", detail: "请重新加载扩展并核对目录", checkedAt: Date.now() }
+      }
+    }));
+    await page.locator("#update-primary-btn").filter({ hasText: "重新加载扩展" }).waitFor();
+    assert.match(await page.locator("#update-helper-desc").innerText(), /测试绑定目录/);
+    assert(await page.locator("#update-helper-guide").isHidden());
     await click("#update-close-btn");
     for (const version of [current, "0.0.1"]) {
       await setVersion(version, "ready");

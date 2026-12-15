@@ -56,6 +56,11 @@ function runCoreTests() {
   assert.equal(core.validateUpdateRef("tag", "../evil"), false);
   assert.equal(core.validateUpdateRef("tag", "v1;rm -rf"), false);
 
+  for (const tag of ["..", "a..b", ".dev", "test.lock", "bad."]) assert.equal(core.validateUpdateRef("tag", tag), false);
+  for (const version of ["1.2.3abc", "1.2.3.4.5", "1.00", "65536", "0.0"]) {
+    assert.equal(core.parseBranchManifestInfo({ version }), null);
+  }
+
   // 5. Native Messaging 错误翻译与平台路径
   assert.equal(core.translateNativeHostError("Specified native messaging host not found.").status, "not_installed");
   assert.equal(core.translateNativeHostError("Access to the specified native messaging host is forbidden.").status, "forbidden");
@@ -172,13 +177,13 @@ async function runServiceTests() {
       fetchImpl: async url => {
         if (url.includes("/releases/latest")) return makeResp(404, {});
         if (offline) throw new Error("离线");
-        checks++;
+        if (url !== core.GITHUB_MANIFEST_API) checks++;
         await pending;
         return makeResp(200, { version: "1.18.2" });
       },
       nativeImpl: async () => {
         pings++;
-        return { ok: true, hostVersion: "1.1.0" };
+        return { ok: true, hostVersion: "1.1.2" };
       }
     });
     const idle = () => new Promise(resolve => setImmediate(resolve));
@@ -200,8 +205,9 @@ async function runServiceTests() {
     assert.equal(checks, 1, "多个入口同时触发只检查一次");
     assert.equal(pings, 0, "自动检查不启动本地助手");
     const probe = message("ping-helper");
+    assert.equal((await probe).helper.status, "ready", "本地检测不等待慢速的版本查询");
     resume();
-    assert.equal((await probe).summary.hasUpdate, true, "助手检测不得覆盖自动检查结果");
+    await idle();
     assert.equal(data().latestVersion, "1.18.2");
     assert.equal(data().helper.status, "ready");
     assert.equal(notifications.length, 1);
@@ -259,7 +265,7 @@ async function runServiceTests() {
         return makeResp(200, { version: "1.18.2" });
       },
       nativeImpl: async msg => {
-        if (msg.action === "ping") return { ok: true, hostVersion: "1.1.0" };
+        if (msg.action === "ping") return { ok: true, hostVersion: "1.1.2" };
         targets.push(msg.expectedVersion);
         return { ok: true, version: msg.expectedVersion };
       }
@@ -271,6 +277,45 @@ async function runServiceTests() {
     resume();
     assert.equal((await applying).ok, true);
     assert.deepEqual(targets, ["1.18.2"]);
+  }
+
+  // 原始清单和内容接口在发布后可能暂时不一致，下载时主分支还可能再次前进。
+  {
+    let apiVersion = "1.18.4";
+    let rawVersion = "1.18.3";
+    let packageVersion = "1.18.5";
+    let diskVersion = "1.18.3";
+    const calls = [];
+    const { message, getReloadCount } = createSandbox({
+      currentVersion: "1.18.3",
+      fetchImpl: async url => url === core.GITHUB_LATEST_RELEASE_API ? makeResp(404, {})
+        : makeResp(200, { version: url === core.GITHUB_MANIFEST_API ? apiVersion : rawVersion }),
+      nativeImpl: async msg => {
+        if (msg.action === "ping") return { ok: true, hostVersion: "1.1.2", installedVersion: diskVersion, platform: "windows" };
+        calls.push(msg);
+        return { ok: true, version: packageVersion };
+      }
+    });
+    assert.equal((await message("check")).data.latestVersion, "1.18.4");
+    [apiVersion, rawVersion] = [rawVersion, apiVersion];
+    assert.equal((await message("check")).data.latestVersion, "1.18.4");
+    diskVersion = "1.18.2";
+    assert.match((await message("apply")).error, /核对目录/);
+    assert.equal(calls.length, 0);
+    diskVersion = "1.18.3";
+    packageVersion = "1.18.3";
+    const failed = await message("apply");
+    assert.equal(failed.ok, false);
+    assert.equal(failed.summary.tone, "error");
+    assert.match(failed.summary.subline, /不一致/);
+    assert.equal(getReloadCount(), 0);
+    packageVersion = "1.18.5";
+    const [a, b] = await Promise.all([message("apply"), message("apply")]);
+    assert.equal(a.version, "1.18.5");
+    assert.equal(b.data.justUpdated.toVersion, "1.18.5");
+    assert.equal(calls.length, 2, "重复点击只执行一次覆盖");
+    assert.equal(calls[1].expectedVersion, "1.18.4");
+    assert.equal(getReloadCount(), 1);
   }
 
   // S1：无 Release 时回退 master 分支发现新版 + 静默检查推送通知且同版本去重 + 一键热更新调用 native host 并触发 reload
@@ -285,7 +330,7 @@ async function runServiceTests() {
       nativeImpl: async msg => {
         nativeCalls.push(msg);
         if (msg.action === "ping") {
-          return { ok: true, hostVersion: "1.1.0", platform: "windows", extDir: "C:\\ext", installedVersion: "1.15.0" };
+          return { ok: true, hostVersion: "1.1.2", platform: "windows", extDir: "C:\\ext", installedVersion: "1.15.0" };
         }
         if (msg.action === "update") {
           assert.equal(msg.refType, "branch");
@@ -341,7 +386,7 @@ async function runServiceTests() {
     let hostVersion = "1.0.0";
     const { sandbox } = createSandbox({
       fetchImpl: async url => {
-        if (url.includes("/releases/latest")) return makeResp(403, {});
+        if (url.includes("/releases/latest") || url === core.GITHUB_MANIFEST_API) return makeResp(403, {});
         assert.ok(url.startsWith("https://raw.githubusercontent.com/lynchONE/chromeTools/refs/heads/master/manifest.json?"));
         return makeResp(200, { version: "1.16.0" });
       },
@@ -351,7 +396,7 @@ async function runServiceTests() {
     assert.equal(check.data.ref, "master");
     assert.equal(check.data.helper.status, "outdated");
     assert.equal((await sandbox.applyExtensionUpdate()).needHelper, true);
-    hostVersion = "1.1.0";
+    hostVersion = "1.1.2";
     assert.equal((await sandbox.applyExtensionUpdate()).reloading, true);
   }
 
@@ -365,7 +410,7 @@ async function runServiceTests() {
         assert.equal(options.headers.Accept, "application/vnd.github.raw+json");
         return makeResp(200, { version: "1.15.0" });
       },
-      nativeImpl: async () => ({ ok: true, hostVersion: "1.1.0" })
+      nativeImpl: async () => ({ ok: true, hostVersion: "1.1.2" })
     });
     assert.equal((await sandbox.checkForExtensionUpdate()).data.latestVersion, "1.15.0");
     offline = true;
@@ -433,7 +478,7 @@ async function runWindowsHostProtocolTests() {
     const pingRes = await callHost({ action: "ping" });
     assert.equal(pingRes.ok, true, "Windows 原生更新宿主 ping 必须成功");
     assert.equal(pingRes.platform, "windows");
-    assert.equal(pingRes.hostVersion, "1.1.1");
+    assert.equal(pingRes.hostVersion, "1.1.2");
     assert.equal(pingRes.installedVersion, "1.15.0");
     assert.equal(fs.realpathSync.native(pingRes.extDir), fs.realpathSync.native(fakeExtDir));
 
@@ -475,8 +520,10 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $hostScript = [System.IO.File]::ReadAllText('${path.join(hostDir, "host-win.ps1").replace(/'/g, "''")}', [System.Text.Encoding]::UTF8)
-# 提取核心函数部分（截断最后的入口 try 块）
-$idx = $hostScript.IndexOf("function Invoke-HandleMessage")
+# 提取宿主逻辑，截断读取标准输入的入口。
+$hostScript = $hostScript.Replace([string][char]13, '')
+$idx = $hostScript.LastIndexOf('try {' + [char]10 + '  $msg = Read-NativeMessage')
+if ($idx -lt 0) { throw "宿主入口定位失败" }
 Invoke-Expression ($hostScript.Substring(0, $idx))
 $urls = Resolve-DownloadUrls -refType "branch" -ref "master"
 if ($urls.Count -ne 2 -or ($urls -notmatch '/lynchONE/chromeTools/.*refs/heads/master(\.zip)?$')) {
@@ -520,6 +567,62 @@ if (Test-Path (Join-Path $extRoot "old-removed.js")) { throw "已移除旧文件
 if (-not (Test-Path (Join-Path $extRoot "new-feature.js"))) { throw "新文件未写入" }
 $ver = (Get-Content (Join-Path $extRoot "manifest.json") -Raw | ConvertFrom-Json).version
 if ($ver -ne "1.16.0") { throw "版本号未更新: $ver" }
+
+# 清单最后写入。用真实读锁阻止提交，验证新增、改写及被删除的文件全部回滚。
+$new = Join-Path $pkgRoot "new-feature.js"
+$added = Join-Path $pkgRoot "added.js"
+$removed = Join-Path $extRoot "removed.js"
+[IO.File]::WriteAllText($new, "变更")
+[IO.File]::WriteAllText($added, "新增")
+[IO.File]::WriteAllText($removed, "原版")
+$lock = [IO.File]::OpenRead((Join-Path $extRoot "manifest.json"))
+try {
+  Sync-ExtensionDirectory $pkgRoot $extRoot (Join-Path $PSScriptRoot "rollback")
+  throw "文件占用时不应报告成功"
+} catch {
+  if ($_.Exception.Message -notmatch '已恢复旧版本.*占用') { throw }
+} finally { $lock.Dispose() }
+if ((Test-Path (Join-Path $extRoot "added.js")) -or
+    [IO.File]::ReadAllText((Join-Path $extRoot "new-feature.js")) -ne 'ok' -or
+    [IO.File]::ReadAllText($removed) -ne '原版') { throw "回滚不完整" }
+
+# 用本地 ZIP 跑完整安装流程，所有目标和助手文件均在临时目录中。
+$EXT_DIR_FILE = Join-Path $PSScriptRoot "ext-dir.txt"
+[IO.File]::WriteAllText($EXT_DIR_FILE, $extRoot)
+$key = '${manifest.key}'
+$localManifest = Join-Path $extRoot "manifest.json"
+[IO.File]::WriteAllText($localManifest, (@{manifest_version=3;version="1.16.0";key=$key} | ConvertTo-Json))
+$message = @{action="update"; refType="branch"; ref="master"; currentVersion="1.16.0"; expectedVersion="1.17.0"}
+function Download-PackageZip($urls, $destZip) {
+  [IO.File]::WriteAllText((Join-Path $pkgRoot "manifest.json"), ($packageManifest | ConvertTo-Json))
+  [IO.Compression.ZipFile]::CreateFromDirectory($pkgRoot, $destZip)
+}
+$packageManifest = @{manifest_version=3;version="1.18.0"}
+function Assert-Rejected([string]$reason) {
+  try {
+    Invoke-HandleMessage $message
+    throw "不应安装无效的更新包"
+  } catch { if ($_.Exception.Message -notmatch $reason) { throw } }
+  if ((Read-ManifestObj $extRoot).version -ne "1.16.0" -or (Test-Path (Join-Path $extRoot "added.js"))) {
+    throw "校验失败后目录发生了变化"
+  }
+}
+Assert-Rejected "公钥"
+$packageManifest.key = $key
+$packageManifest.version = "1.16.1"
+Assert-Rejected "下载包"
+$message.expectedVersion = $packageManifest.version = "1.16.0.0"
+Assert-Rejected "不高于"
+$message.expectedVersion = "1.17.0"
+$packageManifest.version = "1.18.0"
+$message.refType = "tag"
+$message.ref = "v1.17.0"
+Assert-Rejected "下载包"
+$message.refType = "branch"
+$message.ref = "master"
+$result = Invoke-HandleMessage $message
+if (-not $result.ok -or $result.version -ne "1.18.0" -or (Read-ManifestObj $extRoot).version -ne "1.18.0" -or
+    (Test-Path $removed) -or -not (Test-Path (Join-Path $extRoot "added.js"))) { throw "整包覆盖失败" }
 
 # 3) 只加载安装器的写入函数，使用真实的 Windows 文件锁。
 $installer = '${path.join(__dirname, "..", "updater", "install-win.ps1").replace(/'/g, "''")}'

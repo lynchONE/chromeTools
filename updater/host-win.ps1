@@ -1,7 +1,7 @@
 ﻿# 原页播放 Chrome 扩展 · Windows 原生热更新宿主（Chrome Native Messaging stdio 协议，零第三方依赖）
 $ErrorActionPreference = "Stop"
 
-$HOST_VERSION = "1.1.1"
+$HOST_VERSION = "1.1.2"
 $ALLOWED_REPO = "lynchONE/chromeTools"
 $HOST_DIR = Split-Path -Parent $MyInvocation.MyCommand.Path
 $EXT_DIR_FILE = Join-Path $HOST_DIR "ext-dir.txt"
@@ -76,12 +76,33 @@ function Get-TargetExtDir {
 function Read-ManifestObj([string]$dirPath) {
   $manifestPath = Join-Path $dirPath "manifest.json"
   $text = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8)
-  return $text | ConvertFrom-Json
+  $manifest = $text | ConvertFrom-Json
+  if ($manifest.manifest_version -ne 3 -or $manifest.version -isnot [string] -or
+      $manifest.version -notmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){0,3}\z') {
+    throw "扩展清单版本无效，已停止更新。"
+  }
+  $parts = @($manifest.version.Split('.') | ForEach-Object { [int]$_ })
+  if (($parts -gt 65535) -or -not ($parts -gt 0)) { throw "扩展版本号超出有效范围。" }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $hash = $sha.ComputeHash([Convert]::FromBase64String([string]$manifest.key))
+    $hex = [BitConverter]::ToString($hash).Replace("-", "")
+  } catch {
+    throw "扩展清单的公钥无效，已停止更新。"
+  } finally { $sha.Dispose() }
+  if ($hex -ne "3830f2bba12af694e617d817a570f73f5194a63459cb7e3527cad160e8aa6974") {
+    throw "扩展公钥与固定扩展 ID 不匹配，已停止更新。"
+  }
+  return $manifest
+}
+
+function ConvertTo-ComparableVersion([string]$value) {
+  return [version](($value + ".0.0.0").Split('.')[0..3] -join '.')
 }
 
 function Resolve-DownloadUrls([string]$refType, [string]$ref) {
   if ($refType -eq "tag") {
-    if ([string]::IsNullOrWhiteSpace($ref) -or $ref -notmatch '^[A-Za-z0-9._-]{1,64}$') {
+    if ($ref -cnotmatch '^[A-Za-z0-9._-]{1,64}\z' -or $ref -match '(^\.|\.\.|\.($|lock$))') {
       throw "更新标签名称不合法，已拒绝下载。"
     }
     return @(
@@ -113,10 +134,23 @@ function Download-PackageZip([string[]]$urls, [string]$destZip) {
         $req.Method = "GET"
         $req.Timeout = 60000
         $req.ReadWriteTimeout = 60000
-        $req.AllowAutoRedirect = $true
+        $req.AllowAutoRedirect = $false
+        $req.Headers["Cache-Control"] = "no-cache"
         $req.UserAgent = "QuietPlay-ChromeTools-Updater/$HOST_VERSION"
         $resp = $req.GetResponse()
         try {
+          if ([int]$resp.StatusCode -ge 300 -and [int]$resp.StatusCode -lt 400) {
+            if ($resp.Headers["Location"] -cne $urls[0] -or $url -ceq $urls[0]) {
+              throw "压缩包重定向地址与目标不一致。"
+            }
+            $resp.Close()
+            $req = [System.Net.HttpWebRequest]::Create($urls[0])
+            $req.Timeout = $req.ReadWriteTimeout = 60000
+            $req.AllowAutoRedirect = $false
+            $req.UserAgent = "QuietPlay-ChromeTools-Updater/$HOST_VERSION"
+            $resp = $req.GetResponse()
+          }
+          if ([int]$resp.StatusCode -ne 200) { throw "压缩包下载响应异常。" }
           $inStream = $resp.GetResponseStream()
           $outStream = [System.IO.File]::Open($destZip, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
           try {
@@ -129,6 +163,8 @@ function Download-PackageZip([string[]]$urls, [string]$destZip) {
           $resp.Close()
         }
         if ((Get-Item -LiteralPath $destZip).Length -gt 1024) {
+          # 网关可能返回状态码为 200 的错误页面，先验证 ZIP 目录再结束重试。
+          [System.IO.Compression.ZipFile]::OpenRead($destZip).Dispose()
           return
         }
         $lastError = "下载的安装包体积异常"
@@ -155,6 +191,10 @@ function Expand-ZipSafely([string]$zipPath, [string]$extractDir) {
       if ([string]::IsNullOrWhiteSpace($rel)) { continue }
       if ([System.IO.Path]::IsPathRooted($rel)) {
         throw "压缩包包含非法绝对路径，已中止解压。"
+      }
+      if ($rel -match '(^|\\)\.\.(\\|$)|:') { throw "检测到压缩包路径穿越风险，已中止解压。" }
+      if ((($entry.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000) {
+        throw "压缩包包含符号链接，已中止解压。"
       }
       $destPath = [System.IO.Path]::GetFullPath((Join-Path $rootFull $rel))
       if (-not $destPath.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -239,59 +279,100 @@ function Remove-EmptyDirs([string]$rootDir) {
   }
 }
 
+# 在同一目录准备文件。共享冲突时短暂重试，避免截断正在使用的文件。
+function Set-ManagedFile([string]$source, [string]$target) {
+  $temp = Join-Path ([IO.Path]::GetDirectoryName($target)) ([IO.Path]::GetRandomFileName())
+  try {
+    if ($source) {
+      [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+      [IO.File]::Copy($source, $temp)
+    }
+    for ($attempt = 0; ; $attempt++) {
+      try {
+        if (-not $source) {
+          [IO.File]::Delete($target)
+        } elseif ([IO.File]::Exists($target)) {
+          [IO.File]::Replace($temp, $target, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+          [IO.File]::Move($temp, $target)
+        }
+        return
+      } catch {
+        $cause = $_.Exception.GetBaseException()
+        if (($cause.HResult -band 0xffff) -notin 32, 33) { throw }
+        if ($attempt -ge 4) { throw "文件仍被占用，请关闭使用它的程序后重试：$target" }
+        Start-Sleep -Milliseconds 250
+      }
+    }
+  } finally {
+    if ([IO.File]::Exists($temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+  }
+}
+
 function Sync-ExtensionDirectory([string]$pkgRoot, [string]$extDir, [string]$backupDir) {
   Copy-TreeSnapshot -srcDir $extDir -dstDir $backupDir
-
-  $pkgPrefix = [System.IO.Path]::GetFullPath($pkgRoot).TrimEnd('\') + '\'
-  $extPrefix = [System.IO.Path]::GetFullPath($extDir).TrimEnd('\') + '\'
-
-  $newFiles = @(Get-ManagedItems -rootDir $pkgRoot)
-  $newRelSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-  $copiedCount = 0
+  $pkgPrefix = [IO.Path]::GetFullPath($pkgRoot).TrimEnd('\') + '\'
+  $extPrefix = [IO.Path]::GetFullPath($extDir).TrimEnd('\') + '\'
+  $newPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  $changed = New-Object 'System.Collections.Generic.Stack[string]'
+  $manifestName = "manifest.json"
+  foreach ($f in (Get-ManagedItems -rootDir $pkgRoot)) {
+    [void]$newPaths.Add($f.FullName.Substring($pkgPrefix.Length))
+  }
+  if (-not $newPaths.Contains($manifestName)) { throw "安装包缺少扩展清单。" }
 
   try {
-    foreach ($f in $newFiles) {
-      $rel = $f.FullName.Substring($pkgPrefix.Length)
-      if (Test-IsProtectedPath $rel) { continue }
-      [void]$newRelSet.Add($rel)
-      $dest = Join-Path $extDir $rel
-      $parent = Split-Path -Parent $dest
-      if ($parent) { [System.IO.Directory]::CreateDirectory($parent) | Out-Null }
-      [System.IO.File]::Copy($f.FullName, $dest, $true)
-      $copiedCount += 1
+    foreach ($rel in $newPaths) {
+      if ($rel -eq $manifestName) { continue }
+      Set-ManagedFile (Join-Path $pkgRoot $rel) (Join-Path $extDir $rel)
+      $changed.Push($rel)
     }
 
-    # 删除新版本中已移除的旧托管文件（严格避开 .git / .idea / node_modules）
-    $oldFiles = @(Get-ManagedItems -rootDir $extDir)
-    foreach ($of in $oldFiles) {
-      $rel = $of.FullName.Substring($extPrefix.Length)
-      if (Test-IsProtectedPath $rel) { continue }
-      if (-not $newRelSet.Contains($rel)) {
-        Remove-Item -LiteralPath $of.FullName -Force -ErrorAction SilentlyContinue
+    foreach ($old in (Get-ManagedItems -rootDir $extDir)) {
+      $rel = $old.FullName.Substring($extPrefix.Length)
+      if (-not $newPaths.Contains($rel)) {
+        Set-ManagedFile "" $old.FullName
+        $changed.Push($rel)
       }
     }
     Remove-EmptyDirs -rootDir $extDir
-    return $copiedCount
+    # 最后提交清单，避免只写入一部分文件就让浏览器读到新版号。
+    Set-ManagedFile (Join-Path $pkgRoot $manifestName) (Join-Path $extDir $manifestName)
+    return $newPaths.Count
   } catch {
     $syncErr = $_.Exception.Message
-    try {
-      Copy-TreeSnapshot -srcDir $backupDir -dstDir $extDir
-    } catch {
-      # 回滚尽力而为
+    $restoreError = ""
+    foreach ($rel in $changed) {
+      try {
+        $backup = Join-Path $backupDir $rel
+        if (-not [IO.File]::Exists($backup)) { $backup = "" }
+        Set-ManagedFile $backup (Join-Path $extDir $rel)
+      } catch { $restoreError = $_.Exception.Message }
     }
-    throw "覆盖扩展目录失败（已尝试恢复旧版本）：$syncErr"
+    if ($restoreError) {
+      $script:keepBackup = $true
+      throw "覆盖扩展失败且自动恢复不完整，请从「$backupDir」恢复旧版。$syncErr；$restoreError"
+    }
+    Remove-EmptyDirs -rootDir $extDir
+    throw "覆盖扩展目录失败，已恢复旧版本。$syncErr"
   }
 }
 
 function Sync-SelfHostFiles([string]$pkgRoot) {
   $srcUpdater = Join-Path $pkgRoot "updater"
-  if (-not (Test-Path -LiteralPath $srcUpdater -PathType Container)) { return }
+  # 本机可能已单独修复助手，旧发布包不能把助手降回旧版。
+  $hostScript = Join-Path $srcUpdater "host-win.ps1"
+  if (-not [IO.File]::Exists($hostScript)) { return }
+  if ([IO.File]::ReadAllText($hostScript) -notmatch '(?m)^\$HOST_VERSION\s*=\s*"([0-9.]+)"') {
+    throw "无法识别安装包内的助手版本。"
+  }
+  if ([version]$Matches[1] -lt [version]$HOST_VERSION) { return }
   foreach ($name in @("host-win.ps1", "host-win.cmd")) {
     $src = Join-Path $srcUpdater $name
     $dst = Join-Path $HOST_DIR $name
-    if ((Test-Path -LiteralPath $src -PathType Leaf) -and ($src -ne $dst)) {
-      try { [System.IO.File]::Copy($src, $dst, $true) } catch {}
-    }
+    if (-not [IO.File]::Exists($src)) { continue }
+    if ([IO.File]::Exists($dst) -and [Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($src), [IO.File]::ReadAllBytes($dst))) { continue }
+    Set-ManagedFile $src $dst
   }
 }
 
@@ -314,7 +395,9 @@ function Invoke-HandleMessage($msg) {
     $extDir = Get-TargetExtDir
     $oldManifest = Read-ManifestObj $extDir
     $oldVersion = [string]$oldManifest.version
-    $oldKey = [string]$oldManifest.key
+    if ($msg.currentVersion -and $msg.currentVersion -cne $oldVersion) {
+      throw "磁盘版本与浏览器不一致，请重新加载扩展并核对助手绑定目录。"
+    }
 
     $refType = if ($msg.refType) { [string]$msg.refType } else { "branch" }
     $ref = if ($msg.ref) { [string]$msg.ref } else { "master" }
@@ -324,22 +407,37 @@ function Invoke-HandleMessage($msg) {
     $zipPath = Join-Path $workDir "package.zip"
     $extractDir = Join-Path $workDir "extract"
     $backupDir = Join-Path $workDir "backup"
-    [System.IO.Directory]::CreateDirectory($workDir) | Out-Null
+    if ($workDir.StartsWith($extDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+      throw "临时目录位于扩展目录中，请更换临时目录。"
+    }
+    $script:keepBackup = $false
+    $mutex = [Threading.Mutex]::new($false, "Local\QuietPlayChromeToolsUpdater-didapcllkbckpgjeogbhnibhkfhaphdp")
+    $locked = $false
 
     try {
+      try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
+      if (-not $locked) { throw "另一个浏览器正在更新扩展，请稍后再试。" }
+      [System.IO.Directory]::CreateDirectory($workDir) | Out-Null
       Download-PackageZip -urls $urls -destZip $zipPath
       Expand-ZipSafely -zipPath $zipPath -extractDir $extractDir
       $pkgRoot = Find-PackageRoot -extractDir $extractDir
       $newManifest = Read-ManifestObj $pkgRoot
-      if (-not $newManifest.manifest_version -or -not $newManifest.version) {
-        throw "下载的新版本 manifest.json 缺少版本字段，已中止覆盖。"
+      if ($msg.expectedVersion -and $newManifest.version -cne $msg.expectedVersion -and
+          ($refType -eq "tag" -or (ConvertTo-ComparableVersion $newManifest.version) -lt (ConvertTo-ComparableVersion $msg.expectedVersion))) {
+        throw "检查结果为 v$($msg.expectedVersion)，下载包为 v$($newManifest.version)。请重新检查更新。"
       }
-      if ($oldKey -and $newManifest.key -and ([string]$newManifest.key -ne $oldKey)) {
-        throw "新版本扩展公钥与当前安装版本不一致，为防替换错项目已中止更新。"
+      if ((ConvertTo-ComparableVersion $newManifest.version) -le (ConvertTo-ComparableVersion $oldVersion)) {
+        throw "更新包版本不高于本地版本，请重新检查更新。"
+      }
+      if ((Get-TargetExtDir) -ne $extDir -or (Read-ManifestObj $extDir).version -ne $oldVersion) {
+        throw "下载期间绑定目录或本地版本已变更，请重新检测。"
       }
 
       $copied = Sync-ExtensionDirectory -pkgRoot $pkgRoot -extDir $extDir -backupDir $backupDir
-      Sync-SelfHostFiles -pkgRoot $pkgRoot
+      $warning = ""
+      try { Sync-SelfHostFiles -pkgRoot $pkgRoot } catch {
+        $warning = "扩展已更新，但助手升级失败，请重新运行安装脚本。"
+      }
 
       return @{
         ok = $true
@@ -350,9 +448,14 @@ function Invoke-HandleMessage($msg) {
         refType = $refType
         ref = $ref
         fileCount = $copied
+        warning = $warning
       }
     } finally {
-      Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+      if ($locked) { $mutex.ReleaseMutex() }
+      $mutex.Dispose()
+      if (-not $script:keepBackup) {
+        Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+      }
     }
   }
 

@@ -19,8 +19,17 @@ import zipfile
 HOST_DIR = Path(__file__).resolve().parent
 EXT_ID = 'didapcllkbckpgjeogbhnibhkfhaphdp'
 REPO = 'lynchONE/chromeTools'
-HOST_VERSION = '1.1.0'
+HOST_VERSION = '1.1.1'
 PROTECTED = ('.git', '.idea', '.vscode', 'node_modules', '.DS_Store', 'Thumbs.db')
+
+
+def version_parts(version):
+    if not isinstance(version, str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){0,3}', version):
+        raise ValueError('扩展版本号无效。')
+    parts = tuple(map(int, version.split('.')))
+    if not 0 < max(parts) <= 65535:
+        raise ValueError('扩展版本号超出有效范围。')
+    return parts + (0,) * (4 - len(parts))
 
 
 def read_manifest(root):
@@ -29,7 +38,8 @@ def read_manifest(root):
         raise ValueError('未找到有效的扩展清单，请确认目录并重新安装助手。')
     manifest = json.loads(path.read_text(encoding='utf-8-sig'))
     version = manifest.get('version', '')
-    if manifest.get('manifest_version') != 3 or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){0,3}', version):
+    version_parts(version)
+    if manifest.get('manifest_version') != 3:
         raise ValueError('扩展清单的版本字段无效。')
     key = base64.b64decode(manifest.get('key', ''), validate=True)
     digest = hashlib.sha256(key).hexdigest()[:32]
@@ -84,8 +94,8 @@ def extract_package(archive, dest):
 
 
 def sync(source, target):
-    # 校验内容而非只比较时间和长度，避免同秒内更新或回滚漏掉同大小文件。
-    subprocess.run(['/usr/bin/rsync', '-a', '--checksum', '--delete',
+    # 强制整包覆盖，同大小和时间戳的文件也重新写入。
+    subprocess.run(['/usr/bin/rsync', '-aI', '--whole-file', '--delete',
                     *('--exclude=' + name for name in PROTECTED), '--', f'{source}/', f'{target}/'],
                    stdout=subprocess.DEVNULL, check=True)
 
@@ -123,7 +133,8 @@ def update(root, message):
         download(url, archive)
         package = extract_package(archive, work / 'extract')
         new = read_manifest(package)
-        if message.get('expectedVersion') and message['expectedVersion'] != new['version']:
+        expected = message.get('expectedVersion')
+        if expected and expected != new['version'] and (kind == 'tag' or version_parts(new['version']) < version_parts(expected)):
             raise ValueError('更新包版本与检查结果不一致，请重新检查更新。')
         # 多个浏览器可绑定同一目录，覆盖及回滚期间只允许一个写入者。
         lock = os.open(root, os.O_DIRECTORY)
@@ -132,7 +143,9 @@ def update(root, message):
             old = read_manifest(root)
             if old['key'] != new['key']:
                 raise ValueError('更新包公钥与当前扩展不一致。')
-            if tuple(map(int, new['version'].split('.'))) <= tuple(map(int, old['version'].split('.'))):
+            if message.get('currentVersion') and message['currentVersion'] != old['version']:
+                raise ValueError('磁盘版本与浏览器不一致，请重新加载扩展并核对助手绑定目录。')
+            if version_parts(new['version']) <= version_parts(old['version']):
                 raise ValueError('更新包版本不高于本地版本，请重新检查更新。')
             apply_package(root, package, work / 'backup')
         finally:

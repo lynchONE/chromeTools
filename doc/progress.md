@@ -788,3 +788,9 @@
 
 - 在临时目录用超过 260 个字符的 `.git\refs\codex\turn-diffs\checkpoints` 路径复现旧助手备份失败。Windows 助手升至 v1.1.1，备份、同步、清理和恢复时逐层排除受保护项，遇到未受保护的目录内链接时停止，保留下载来源限制、路径穿越校验和固定公钥。
 - README 补充旧助手无法自行更新时的手动恢复方法。通过 `node --check tests/extension-update.cjs`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs` 和 `tests/popup-ui.cjs`。测试覆盖深层 Git 引用、嵌套仓库、更新包内同名项、普通文件备份和过期目录清理。
+
+## 第六十一阶段：整包热更新与故障恢复（v1.18.5）
+
+- 复现同一时间原始清单返回 v1.18.3、内容接口和 ZIP 返回 v1.18.4 的情况。改为并行核对清单，助手检测独立返回。弹窗显示助手版本、绑定路径及失败原因，磁盘和浏览器版本不一致时提供重载入口。
+- Windows、macOS 助手升至 v1.1.2，Linux 助手升至 v1.1.1。完整覆盖扩展文件，主分支允许检查后发布的更高版本，标签包严格核对版本。保留固定扩展 ID、下载来源限制、解压路径检查和受保护目录。Windows 增加更新互斥、文件占用重试、清单最后写入和失败回滚，恢复不完整时保留备份。
+- 通过修改文件的 `node --check`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs`、`tests/popup-ui.cjs` 和 WSL Ubuntu 下的 `tests/linux-updater.py`。真实 Windows 助手在临时副本从 v1.18.2 更新到 GitHub 上的 v1.18.4，写入 108 个文件并保留 Git 目录。另用真实文件锁验证清单写入失败时可恢复新增、覆盖及删除的文件。隔离 Chromium 已验证本机助手 v1.1.2 与扩展 v1.18.5 通信。macOS 脚本通过 Bash 语法检查，未在 macOS 实机运行。
