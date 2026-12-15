@@ -32,6 +32,7 @@ async function setupUpdatePanel() {
   const helperDesc = document.querySelector("#update-helper-desc");
   const helperReprobeBtn = document.querySelector("#update-helper-reprobe");
   const helperGuideBox = document.querySelector("#update-helper-guide");
+  const helperGuideText = document.querySelector("#update-guide-text");
   const helperScriptPathEl = document.querySelector("#update-script-path");
 
   const primaryActionBtn = document.querySelector("#update-primary-btn");
@@ -152,7 +153,7 @@ async function setupUpdatePanel() {
         helperDesc.textContent = "请先重新加载扩展，无需重复安装助手。";
       } else if (helper.status === "ready") {
         helperDot.classList.add("is-online");
-        helperTitle.textContent = `热更新助手已就绪（${helper.platform === "macos" ? "macOS" : "Windows"}）`;
+        helperTitle.textContent = `热更新助手已就绪（${installerHintForPlatform(helper.platform || platformOs).label}）`;
         helperDesc.textContent = helper.extDir
           ? `已绑定目录：${helper.extDir}`
           : "点击「立即更新」即可自动下载并热重载扩展。";
@@ -163,7 +164,7 @@ async function setupUpdatePanel() {
       } else if (helper.status === "not_installed" || helper.status === "forbidden") {
         helperDot.classList.add("is-warn");
         helperTitle.textContent = helper.status === "forbidden" ? "热更新助手需重新注册" : "尚未注册本地热更新助手";
-        helperDesc.textContent = `首次使用请在扩展目录双击运行一次 ${hint.scriptPath}（无需管理员权限），之后即可一键热更新。`;
+        helperDesc.textContent = "安装无需管理员权限。完成后点击「重新检测」即可。";
       } else if (helper.status === "error") {
         helperDot.classList.add("is-warn");
         helperTitle.textContent = "热更新助手连接异常";
@@ -173,9 +174,13 @@ async function setupUpdatePanel() {
         helperDesc.textContent = "点击「检查更新」或「重新检测」确认是否已就绪。";
       }
     }
-    if (helperGuideBox && helperScriptPathEl) {
+    if (helperGuideBox && helperGuideText && helperScriptPathEl) {
       helperGuideBox.hidden = Boolean(reloadReason) || helper.status === "ready";
-      helperScriptPathEl.textContent = hint.scriptPath;
+      const linux = hint.platform === "linux";
+      helperGuideText.textContent = linux
+        ? "请在扩展根目录打开终端，运行以下命令："
+        : "请在当前扩展目录中双击运行以下脚本：";
+      helperScriptPathEl.textContent = linux ? `bash ${hint.scriptPath}` : hint.scriptPath;
     }
     if (helperReprobeBtn) {
       helperReprobeBtn.hidden = Boolean(reloadReason);

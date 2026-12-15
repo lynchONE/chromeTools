@@ -1,0 +1,2 @@
+# ZIP 下载也需保留批处理文件的 CRLF，避免 cmd.exe 将命令截断。
+*.cmd -text whitespace=cr-at-eol

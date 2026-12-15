@@ -62,6 +62,10 @@ function runCoreTests() {
   assert.equal(core.translateNativeHostError("Native host has exited.").status, "error");
   assert.match(core.installerHintForPlatform("win").scriptPath, /安装更新助手-Windows\.cmd$/);
   assert.match(core.installerHintForPlatform("mac").scriptPath, /安装更新助手-macOS\.command$/);
+  const linux = core.installerHintForPlatform("linux");
+  assert.equal(linux.label, "Linux");
+  assert.equal(linux.scriptPath, "updater/安装更新助手-Linux.sh");
+  assert.equal(linux.uninstallPath, "updater/卸载更新助手-Linux.sh");
 
   // 6. 摘要计算
   const avail = core.summarizeUpdateState({
@@ -536,7 +540,10 @@ async function runVersionBumpAndHookTests() {
     await fsp.mkdir(path.join(tmpRepo, ".githooks"), { recursive: true });
     await fsp.mkdir(path.join(tmpRepo, "doc"), { recursive: true });
     await fsp.copyFile(path.join(__dirname, "..", "scripts", "bump-version.cjs"), path.join(tmpRepo, "scripts", "bump-version.cjs"));
-    await fsp.copyFile(path.join(__dirname, "..", ".githooks", "pre-commit"), path.join(tmpRepo, ".githooks", "pre-commit"));
+    const testHook = path.join(tmpRepo, ".githooks", "pre-commit");
+    await fsp.copyFile(path.join(__dirname, "..", ".githooks", "pre-commit"), testHook);
+    // 跨平台拷贝或 ZIP 解压后可能没有执行位，Linux 的 Git 会直接跳过该钩子。
+    if (process.platform !== "win32") await fsp.chmod(testHook, 0o755);
 
     await fsp.writeFile(
       path.join(tmpRepo, "manifest.json"),
@@ -597,6 +604,9 @@ async function main() {
   runCoreTests();
   await runServiceTests();
   await runWindowsHostProtocolTests();
+  if (process.platform === "linux") {
+    execFileSync("/usr/bin/python3", ["-I", path.join(__dirname, "linux-updater.py")], { stdio: "inherit" });
+  }
   await runVersionBumpAndHookTests();
   console.log("扩展版本检查、原生热更新与自动升版钩子单元测试全部通过");
 }
