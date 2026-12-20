@@ -815,9 +815,10 @@
 - 未取得编号的记录按地区、商家编号和机器名匹配。遇到重名、下架或编号不符时提示手动核对，不选套餐、不下单。扩展固定公钥和权限不变。
 - 已通过修改及新增脚本的 `node --check` 和 `tests/latency.cjs`、`tests/latency-service.cjs`、`tests/latency-ui.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs`。浏览器测试在隔离的 Edge 中使用模拟部署页，覆盖直达、旧记录定位、编号失效和商家不符，未进行真实购买。
 
-## 第六十五阶段：独角鲸云单机趋势与套餐流量（v1.20.0）
+## 第六十五阶段：独角鲸云单机趋势与套餐流量（v1.21.0）
 
 - 榜单每台机器新增默认收起的延迟与丢包折线图。两图按实际测速时间对齐，支持指针、触摸和方向键联动查看，随线路及统计周期切换。单样本显示为点，整次失败时延迟断线，未发起的线路不计入丢包。
 - 逐张读取选中机器的套餐名称、价格、计费周期和流量，在各线路下方直接展示。旧记录可单独点击「读取套餐」，复用地区、商家、机器名和已有编号核对逻辑，保留测速时间、样本数及原有测量值。
 - 只读核对了真实中文部署页的套餐字段。隔离 Chromium 测试使用模拟部署页，验证套餐与流量配对、旧记录补齐、图表联动、折叠状态及桌面和 360 像素窄屏布局。未在真实账号上测速或下单。
-- 修改的 JS/CJS 文件均通过 `node --check`。`tests/latency.cjs`、`tests/latency-service.cjs`、`tests/latency-ui.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs` 和 `tests/fixed-id-path.cjs` 均通过。工作区版本已从 HEAD 的 1.18.6 升至 1.20.0，按仓库规则沿用当前版本，固定公钥和扩展权限保持不变。
+- 合并远端 `master` 的 v1.20.0，保留已有的 Token 提取和服务器购买链接。清单与弹窗版本同步升至 v1.21.0，固定公钥和扩展权限保持不变。
+- 修改的 JS/CJS 文件均通过 `node --check`。`tests/latency.cjs`、`tests/latency-service.cjs`、`tests/latency-ui.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs` 和 `tests/fixed-id-path.cjs` 均通过。
