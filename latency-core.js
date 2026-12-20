@@ -83,6 +83,26 @@ const latencyCore = (() => {
     return "$" + host.price.toFixed(2) + (host.monthly ? "/月起" : " 起");
   }
 
+  function purchaseUrl(host) {
+    const target = new URL(url);
+    target.searchParams.set("region", host.region);
+    if (host.machineId) target.searchParams.set("machine_id", host.machineId);
+    // 旧记录没有站内机器编号。将核对信息放在片段中，不发给站点。
+    target.hash = "qp-buy=" + encodeURIComponent(JSON.stringify([host.seller, host.name]));
+    return target.href;
+  }
+
+  function purchaseLink(host) {
+    const link = document.createElement("a");
+    link.href = purchaseUrl(host);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "购买 ↗";
+    link.title = "购买 " + host.name + " · " + host.region + " · " + host.seller;
+    link.setAttribute("aria-label", link.title);
+    return link;
+  }
+
   function rank(records, cfg, { days = 7, probe = "", now = Date.now() } = {}) {
     const firstDay = clock(now - (days - 1) * dayMs).day;
     const hosts = new Map();
@@ -98,6 +118,7 @@ const latencyCore = (() => {
         host.price = rec.host.price;
         host.monthly = rec.host.monthly;
         host.regionName = rec.host.regionName;
+        host.machineId = rec.host.machineId;
       }
       host.records.push(rec);
       hosts.set(id, host);
@@ -134,6 +155,6 @@ const latencyCore = (() => {
     return rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.loss - b.loss ||
       b.records.length - a.records.length || a.name.localeCompare(b.name, "zh-CN"));
   }
-  return { url, keys, groups, probes, batchSize, batches, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank, priceLabel };
+  return { url, keys, groups, probes, batchSize, batches, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank, priceLabel, purchaseUrl, purchaseLink };
 })();
 if (typeof module !== "undefined") module.exports = latencyCore;

@@ -125,7 +125,9 @@
       const machine = add(tr, "td");
       const toggle = add(machine, "button", row.name, "text");
       add(machine, "small", (row.regionName || row.region) + " · " + row.seller);
-      add(tr, "td", core.priceLabel(row), "price");
+      const price = add(tr, "td");
+      add(price, "span", core.priceLabel(row), "price");
+      price.append(core.purchaseLink(row));
       add(tr, "td", ms(row.ms));
       add(tr, "td", row.jitter === null ? (row.ms === null ? "—" : "样本不足") : ms(row.jitter));
       add(tr, "td", pct(row.loss));

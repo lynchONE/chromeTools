@@ -332,7 +332,7 @@ function setupServerTools() {
         ms.textContent = row.ms.toFixed(1) + " ms";
         const score = document.createElement("b");
         score.textContent = row.score.toFixed(1) + " 分";
-        item.append(name, ms, score);
+        item.append(name, ms, score, latencyCore.purchaseLink(row));
         ranking.append(item);
       }
     } catch {

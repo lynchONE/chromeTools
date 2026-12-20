@@ -12,7 +12,8 @@ function fixture(probes, cap) {
   const cards = document.querySelector("#cards");
   const panel = document.querySelector("#config");
   const search = document.querySelector("input");
-  let region = "SG";
+  const params = new URLSearchParams(location.search);
+  let region = params.get("region") || "SG";
   function select(b) {
     for (const x of b.parentElement.children) x.classList.toggle("border-blue-600", x === b);
     panel.innerHTML = '<div><h3>选择配置</h3></div><div>所属商家 #12345678</div><button>测试延迟</button><div><button><h4>误点套餐 ARM</h4></button></div>';
@@ -65,12 +66,13 @@ function fixture(probes, cap) {
     }
     for (const name of choices[region]) {
       const item = document.createElement("button");
+      item.__reactFiber$fixture = { key: region + "-" + cards.children.length };
       item.innerHTML = "<h4>" + name + '</h4><span>#12345678</span><div class="inline-flex">' +
         (name === "东京二号" ? "ARM" : "PODMAN") + "</div><p>描述 ARM $0.01 起</p><span>$0.29 起</span>";
       item.onclick = () => select(item);
       cards.append(item);
     }
-    select(cards.firstChild);
+    select([...cards.children].find(card => card.__reactFiber$fixture.key === params.get("machine_id")) || cards.firstChild);
   }
   search.oninput = render;
   render();
@@ -163,6 +165,33 @@ async function main() {
     assert.equal(await page.locator("#done").innerText(), "4");
     assert.equal(await page.locator("#ranking button").count(), 4);
     assert.equal(await page.locator(".price").first().innerText(), "$0.29/月起");
+    const buy = page.getByRole("link", { name: /购买 东京三号 ARM/ });
+    const address = new URL(await buy.getAttribute("href"));
+    assert.equal(address.searchParams.get("machine_id"), "JP-1");
+    assert.equal(address.searchParams.get("region"), "JP");
+    const opened = context.waitForEvent("page");
+    await buy.click();
+    const deploy = await opened;
+    await deploy.waitForURL(address.href);
+    await deploy.locator("#qp-latency-open").waitFor();
+    const chosen = deploy.locator("#cards .border-blue-600 h4");
+    assert.equal(await chosen.innerText(), "东京三号 ARM");
+    assert.equal(await deploy.getByRole("alert").count(), 0);
+    // 旧记录由扩展匹配卡片，新记录的编号失效时保留提示，不能替用户选错。
+    address.searchParams.set("machine_id", "expired");
+    await deploy.goto(address.href);
+    await deploy.getByRole("alert").filter({ hasText: "当前机器与榜单不一致" }).waitFor();
+    address.searchParams.delete("machine_id");
+    await deploy.goto(address.href);
+    await chosen.filter({ hasText: "东京三号 ARM" }).waitFor();
+    address.hash = "qp-buy=" + encodeURIComponent(JSON.stringify(["#87654321", "东京三号 ARM"]));
+    await deploy.goto(address.href);
+    await deploy.reload();
+    await deploy.getByRole("alert").filter({ hasText: "已下架" }).waitFor();
+    assert.equal(await chosen.innerText(), "东京二号");
+    await deploy.close();
+    assert.equal(bad, 0);
+    assert.equal(calls.length, 4);
     assert.equal(await page.locator(".reading:visible").count(), 8);
     assert.match(await page.locator(".line-grid").first().innerText(), /中国电信\s*252.8 ms/);
     assert.match(await page.locator("#ranking").innerText(), /149.9 ms/);
@@ -259,7 +288,7 @@ async function main() {
     await waitStatus(/登录/);
     assert.equal(context.pages().filter(p => p.url().startsWith(core.url)).length, 1);
     assert.deepEqual(errors, []);
-    console.log("部署页入口、筛选、预览、双路并发、线路分批合并与误测拦截、排名、计划、停止与登录异常测试通过");
+    console.log("部署页入口、筛选、预览、双路并发、线路分批合并与误测拦截、排名、购买链接、计划、停止与登录异常测试通过");
   } finally { await context.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });
