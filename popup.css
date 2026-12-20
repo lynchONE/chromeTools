@@ -883,7 +883,9 @@ h2 {
 #pane-servers #server-run.is-error { color: var(--danger); }
 #pane-servers .setting + .setting, .server-row + .server-row { border-top: 1px solid var(--line); }
 #server-ranking { font-size: 12px; color: var(--muted); }
-.server-row { display: grid; grid-template-columns: 1fr 76px 64px; gap: 8px; padding: 10px 0; font-variant-numeric: tabular-nums; }
+.server-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 12px; padding: 10px 0; font-variant-numeric: tabular-nums; }
+.server-row a { color: var(--accent-strong); text-decoration: none; }
+.server-row a:hover { text-decoration: underline; }
 .server-row strong { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .server-row span, .server-row b { text-align: right; }
 .server-row b { color: var(--accent-strong); }

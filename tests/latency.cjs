@@ -14,6 +14,13 @@ assert.throws(() => core.config({ keywords: " , " }), /关键词/);
 assert.equal(core.config({ ...cfg, limit: 1 }).limit, undefined, "忽略旧版机器上限");
 assert.equal(core.priceLabel({ price: 0.29, monthly: true }), "$0.29/月起");
 assert.equal(core.priceLabel({ price: null }), "未标价");
+const machine = { region: "JP", seller: "#ab123456", name: "东京 #1 & /?试用" };
+const buy = new URL(core.purchaseUrl({ ...machine, machineId: "abc-123" }));
+assert.equal(buy.origin + buy.pathname, core.url);
+assert.equal(buy.searchParams.get("machine_id"), "abc-123");
+assert.equal(buy.searchParams.get("region"), "JP");
+assert.deepEqual(JSON.parse(decodeURIComponent(buy.hash.slice("#qp-buy=".length))), [machine.seller, machine.name]);
+assert.equal(new URL(core.purchaseUrl(machine)).searchParams.has("machine_id"), false);
 for (const invalid of [{ concurrency: 5 }, { probes: [] }, { retries: 3 }, { timeout: 1 },
   { times: ["19:00", "08:00", "20:00"] }]) assert.throws(() => core.config({ ...cfg, ...invalid }));
 const at = t => Date.parse("2026-12-14T" + t + ":00+08:00");
@@ -49,8 +56,9 @@ const both = core.rank(records, { ...cfg, probes: ["中国电信", "中国联通
 assert.equal(both.find(r => r.id === "稳定").jitter, 0, "不同线路固有时差不计为抖动");
 assert.equal(core.rank(records, cfg, { now, probe: "东京" }).length, 0);
 const repriced = [0.29, 0.16].map((price, i) => ({
-  ...records[0], host: { ...records[0].host, price }, at: now - 1000 + i
+  ...records[0], host: { ...records[0].host, price, machineId: "id-" + i }, at: now - 1000 + i
 }));
+assert.equal(core.rank(repriced, cfg, { now })[0].machineId, "id-1");
 assert.equal(core.rank(repriced.reverse(), cfg, { now })[0].price, 0.16);
 const requested = ["中国电信", "中国联通", "中国移动"];
 const incomplete = { ...records[0], requested, values: { 中国电信: { ms: 38, loss: 0 }, 中国联通: null } };

@@ -39,7 +39,7 @@ async function testPendingReload() {
     // Chromium 在重载时检查开发者模式。仅操作本测试的全新临时配置。
     const manager = await context.newPage();
     await manager.goto("chrome://extensions/");
-    const devMode = manager.locator("#devMode");
+    const devMode = manager.locator("#devMode, #developer-mode");
     if (!await devMode.evaluate(el => el.checked)) await devMode.click();
     await fs.writeFile(file, JSON.stringify(manifest));
     const page = await context.newPage();
@@ -139,6 +139,10 @@ async function main() {
     });
     await page.locator("#server-plan").filter({ hasText: "08:00" }).waitFor();
     assert.deepEqual(await page.locator(".server-row strong").allTextContents(), ["1. ARM-22", "2. ARM-55", "3. ARM-74"]);
+    const links = page.locator(".server-row a");
+    assert.equal(await links.count(), 3);
+    assert.match(await links.first().getAttribute("href"), /deploy\?region=SG#qp-buy=.*ARM-22/);
+    assert.equal(await links.first().getAttribute("target"), "_blank");
     await page.evaluate(() => chrome.storage.local.set({ [latencyCore.keys.run]: { message: "测试已停止。" } }));
     await page.locator("#server-run").filter({ hasText: "测试已停止" }).waitFor();
     await page.keyboard.press("2");

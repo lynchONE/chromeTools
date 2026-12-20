@@ -80,6 +80,7 @@ td .text { display:block; max-width:clamp(140px,17vw,290px); white-space:normal;
 td small { display:block; color:var(--muted); margin-top:3px; font-size:11px; }
 .score { font-size:16px; font-weight:700; color:var(--accent-strong); }
 .price { font-weight:600; }
+.price + a { display:block; margin-top:3px; font-size:12px; }
 .summary-row td { padding-bottom:9px; }
 .line-row td:first-child { border:0; padding:0 18px 15px; }
 .line-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(136px,1fr)); gap:6px; }

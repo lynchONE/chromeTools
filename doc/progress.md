@@ -808,3 +808,9 @@
 - 新增纯逻辑核心模块 `token-core.js` 与弹窗交互模块 `popup-token.js`：内置 X / Twitter（默认首位，提取 `auth_token`、`ct0`、`twid` 并自动解码数字账号 UID，支持 `auth_token`、`auth_token:ct0`、`关键 Cookie 串`、`全部 Cookie 串` 与 `JSON` 一键复制）、GitHub、Bilibili、知乎、微博、小红书、Reddit、Notion 共 8 个主流站点预设，以及「当前网站」通用智能 Token 识别与关键词筛选；兼容当前标签页所属 Cookie Store。
 - 所有敏感 Token 默认脱敏遮罩显示（支持单行显隐切换，离页自动复位），零网络请求、零持久化存储，支持一键撤销读取权限。
 - 已通过全部修改与新增 JS/CJS 文件的 `node --check`，以及 `tests/token-extractor.cjs`（核心逻辑、脱敏、导出、安全边界与隔离 Chromium 浏览器集成测试）、`tests/popup-ui.cjs`（含 `1–9` 键盘导航、侧栏高度与浅深双色布局验证）、`tests/extension-update.cjs`、`tests/address-autofill.cjs`、`tests/huawei-grow.cjs` 与 `tests/fixed-id-path.cjs`。
+
+## 第六十四阶段：独角鲸云延迟榜直达服务器购买页（v1.20.0）
+
+- 完整榜单和「搞鸡」弹窗前三名新增「购买 ↗」。测速时从部署页机器卡片的 React 键读取站内机器编号。链接通过 `region` 和 `machine_id` 打开对应配置区，保留原有机器名展开明细的操作。
+- 未取得编号的记录按地区、商家编号和机器名匹配。遇到重名、下架或编号不符时提示手动核对，不选套餐、不下单。扩展固定公钥和权限不变。
+- 已通过修改及新增脚本的 `node --check` 和 `tests/latency.cjs`、`tests/latency-service.cjs`、`tests/latency-ui.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs`。浏览器测试在隔离的 Edge 中使用模拟部署页，覆盖直达、旧记录定位、编号失效和商家不符，未进行真实购买。
