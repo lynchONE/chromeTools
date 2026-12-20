@@ -39,7 +39,7 @@ async function testPendingReload() {
     // Chromium 在重载时检查开发者模式。仅操作本测试的全新临时配置。
     const manager = await context.newPage();
     await manager.goto("chrome://extensions/");
-    const devMode = manager.locator("#devMode");
+    const devMode = manager.locator("#devMode, #developer-mode");
     if (!await devMode.evaluate(el => el.checked)) await devMode.click();
     await fs.writeFile(file, JSON.stringify(manifest));
     const page = await context.newPage();
@@ -139,6 +139,10 @@ async function main() {
     });
     await page.locator("#server-plan").filter({ hasText: "08:00" }).waitFor();
     assert.deepEqual(await page.locator(".server-row strong").allTextContents(), ["1. ARM-22", "2. ARM-55", "3. ARM-74"]);
+    const links = page.locator(".server-row a");
+    assert.equal(await links.count(), 3);
+    assert.match(await links.first().getAttribute("href"), /deploy\?region=SG#qp-buy=.*ARM-22/);
+    assert.equal(await links.first().getAttribute("target"), "_blank");
     await page.evaluate(() => chrome.storage.local.set({ [latencyCore.keys.run]: { message: "测试已停止。" } }));
     await page.locator("#server-run").filter({ hasText: "测试已停止" }).waitFor();
     await page.keyboard.press("2");
@@ -179,11 +183,12 @@ async function main() {
     assert.match(await page.locator("#site-last-result").innerText(), /北京时间/);
     await projects.nth(1).press("ArrowLeft");
     assert.equal(await page.locator("#checkin-huawei-panel").isVisible(), true);
-    for (const key of ["1", "2", "3", "4", "5", "6", "7", "8"]) {
+    for (const key of ["1", "2", "3", "4", "5", "6", "7", "8", "9"]) {
       await page.keyboard.press(key);
       assert.equal(await page.locator('.nav-item[aria-selected="true"]').getAttribute("aria-keyshortcuts"), key);
       assert(await page.locator(".panes").evaluate(el => el.scrollWidth <= el.clientWidth));
     }
+    assert(await page.locator(".sidebar").evaluate(el => el.scrollHeight <= el.clientHeight));
     await click(".back-home");
     await click("#edit-shortcuts");
     await click("#reset-shortcuts");

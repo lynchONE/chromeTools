@@ -1,4 +1,4 @@
-/* 仅在后台创建的独角鲸云部署页执行选区、选机和站内延迟测试。 */
+/* 后台任务负责测速，购买链接只定位机器和配置区。 */
 (() => {
   const core = latencyCore;
   const onDeploy = () => location.origin === new URL(core.url).origin && /^\/deploy\/?$/.test(location.pathname);
@@ -83,14 +83,65 @@
     return cards(code);
   }
 
-  // 只在选中机器的套餐中核实周期，不从地区卡片或商家描述推算价格。
+  function machineId(card) {
+    card.dispatchEvent(new Event("qp-latency-machine"));
+    const id = card.dataset.qpMachine;
+    delete card.dataset.qpMachine;
+    return id;
+  }
+
+  async function locatePurchase() {
+    const address = new URL(location.href);
+    const region = address.searchParams.get("region");
+    const target = address.searchParams.get("machine_id");
+    const data = JSON.parse(decodeURIComponent(address.hash.slice("#qp-buy=".length)));
+    if (!Array.isArray(data) || !region || !/^#[0-9a-f]{8}$/i.test(data[0]) ||
+        typeof data[1] !== "string" || !data[1]) error("购买链接无效。");
+    const [seller, name] = data;
+    // 部署页会根据 region 和 machine_id 初始化，缺货时可能自动选中第一台。
+    await wait(() => selected(regionButton(region)) && cards(region).length,
+      "没有找到目标地区或机器，请确认已登录且部署页使用中文。", 18000);
+    if (location.href !== address.href) return;
+    const matches = cards(region).filter(({ host }) => host.name === name && host.seller === seller);
+    if (matches.length !== 1) error("机器已下架、改名或存在同名机器，请手动核对。");
+    const card = matches[0].b;
+    if (target) {
+      if (!selected(card) || machineId(card) !== target) error("当前机器与榜单不一致，请手动核对。");
+    } else if (!selected(card)) {
+      // 只有旧版记录需要补选机器，不操作任何套餐或下单按钮。
+      card.click();
+    }
+    const section = await wait(() => {
+      const current = panel();
+      return selected(card) && current?.innerText.includes(seller) && current;
+    }, "未能确认机器配置，请手动核对。");
+    section.scrollIntoView({ block: "start" });
+  }
+
+  // 逐张读取套餐，避免把说明里的价格、硬盘或带宽当成套餐费和流量。
   function pricing(host, section) {
-    const monthly = Number.isFinite(host.price) && buttons(section).some(b => {
-      if (!b.querySelector("h4")) return false;
-      const amount = text(b).match(/\$\s*(\d+(?:\.\d+)?)\s*\/\s*月/);
-      return amount && Number(amount[1]) === host.price;
-    });
-    return { price: host.price, monthly };
+    const plans = [];
+    let monthly = false;
+    for (const b of buttons(section)) {
+      const name = text(b.querySelector("h4"));
+      if (!name) continue;
+      const card = text(b);
+      const fields = [...b.querySelectorAll("p,span")];
+      const fee = fields.find(el => text(el) === "$");
+      const quota = fields.find(el => text(el) === "流量");
+      const amount = (fee ? text(fee.parentElement) : card)
+        .match(/(?:^|\n)\s*\$\s*(\d+(?:\.\d+)?)\s*\/\s*(小时|天|日|周|月|季度?|半年|年)/);
+      const traffic = (quota ? text(quota.parentElement) : card)
+        .match(/(?:^|\n)\s*流量\s*[:：]?\s*([\d,.]+\s*[KMGTPE](?:i?B)?|不限量?|无限量?|不限制|∞)(?=\s|$)/i);
+      if (!amount && !traffic) continue;
+      if (amount?.[2] === "月" && Number(amount[1]) === host.price) monthly = true;
+      plans.push({
+        name: name.slice(0, 80),
+        fee: amount ? "$" + amount[1] + "/" + amount[2] : "",
+        traffic: traffic ? traffic[1].replace(/\s+/g, "") : ""
+      });
+    }
+    return { price: host.price, monthly, plans };
   }
 
   function probeButtons(box) {
@@ -162,16 +213,25 @@
     return values;
   }
 
-  async function measure(host, cfg, attempt) {
+  async function measure(host, cfg, attempt, plansOnly) {
     if (!core.matches(host, cfg)) error("机器不再匹配关键词。");
     await filter(host.word);
     const list = (await chooseRegion(host.region)).filter(item => item.host.id === host.id && core.matches(item.host, cfg));
     if (list.length !== 1) return { skip: "机器下架或同名机器无法区分" };
+    if (host.machineId && machineId(list[0].b) !== host.machineId) return { skip: "机器编号已改变" };
     if (!selected(list[0].b)) list[0].b.click();
     const correct = () => selected(regionButton(host.region)) &&
       cards(host.region, true).some(x => x.host.id === host.id && selected(x.b))
       && panel()?.innerText.includes(host.seller);
     await wait(correct, "选中机器与配置不一致。");
+    if (plansOnly) {
+      const cost = await wait(() => {
+        if (!correct()) error("读取套餐时选中的机器已改变。");
+        const info = pricing(list[0].host, panel());
+        return info.plans.length && info;
+      }, "未读到套餐信息，请在部署页核对。", 3500);
+      return { cost };
+    }
     const section = panel();
     const cost = pricing(list[0].host, section);
     const open = button(section, "测试延迟");
@@ -209,7 +269,7 @@
     (async () => {
       checkSite();
       const cfg = core.config(msg.config);
-      if (msg.action === "measure") return measure(msg.host, cfg, attempt);
+      if (msg.action === "measure" || msg.action === "plans") return measure(msg.host, cfg, attempt, msg.action === "plans");
       if (!cfg.keywords.includes(msg.word)) error("无效的筛选关键词。");
       await filter(msg.word);
       if (msg.action === "regions") return { codes: regions().map(b => b.id.slice(7)) };
@@ -217,8 +277,9 @@
         const region = regionButton(msg.code);
         if (!region || region.disabled) error("该地区已不可用。");
         const list = await chooseRegion(msg.code);
-        const hosts = list.map(x => x.host).filter(host => core.matches(host, cfg) &&
-          core.clean(host.name + " " + host.tags).includes(msg.word));
+        const hosts = list.filter(({ host }) => core.matches(host, cfg) &&
+          core.clean(host.name + " " + host.tags).includes(msg.word))
+          .map(({ b, host }) => ({ ...host, machineId: machineId(b) }));
         return { hosts };
       }
       error("未知测速操作。");
@@ -238,6 +299,21 @@
     link.style.cssText = "margin-left:12px;padding:5px 12px;font-size:13px;font-weight:600;color:white;background:#2563eb;border-radius:8px;vertical-align:middle;cursor:pointer";
     link.addEventListener("click", () => chrome.runtime.sendMessage({ type: "quiet-play:latency-open" }));
     title.append(link);
+  }
+  if (onDeploy() && location.hash.startsWith("#qp-buy=")) {
+    const address = location.href;
+    locatePurchase().catch(e => {
+      if (location.href !== address) return;
+      const notice = document.createElement("div");
+      notice.setAttribute("role", "alert");
+      notice.textContent = "延迟榜未能定位服务器。" + (/[一-龥]/.test(e.message) ? e.message : "请检查购买链接。");
+      notice.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff7ed;color:#9a3412;padding:12px 16px;border:1px solid #fdba74;border-radius:8px";
+      const close = document.createElement("button");
+      close.textContent = "关闭";
+      close.onclick = () => notice.remove();
+      notice.append(" ", close);
+      document.body.append(notice);
+    });
   }
   mount();
   new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });

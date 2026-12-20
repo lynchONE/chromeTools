@@ -12,12 +12,17 @@ function fixture(probes, cap) {
   const cards = document.querySelector("#cards");
   const panel = document.querySelector("#config");
   const search = document.querySelector("input");
-  let region = "SG";
+  const params = new URLSearchParams(location.search);
+  let region = params.get("region") || "SG";
   function select(b) {
     for (const x of b.parentElement.children) x.classList.toggle("border-blue-600", x === b);
     panel.innerHTML = '<div><h3>选择配置</h3></div><div>所属商家 #12345678</div><button>测试延迟</button><div><button><h4>误点套餐 ARM</h4></button></div>';
-    panel.lastElementChild.querySelector("button").append("$\n0.29\n/月");
-    panel.lastElementChild.querySelector("button").onclick = () => window.badClick();
+    const plans = panel.lastElementChild;
+    plans.innerHTML = '<button><h4>小杯 ARM</h4><div>重置流量需 $9/月</div><p>硬盘</p><p>10G</p>' +
+      '<div><p>流量</p><p>500G</p></div><div><span>$</span><div>0.29</div><span>/月</span></div></button>' +
+      '<button><h4>大杯</h4><div>流量：1.5 TB</div><div>$ 12.00 /年</div></button>' +
+      '<button><h4>标准型</h4><div>内存 4G 硬盘 60G</div><div>$ 0.80 /月</div></button>';
+    plans.onclick = () => window.badClick();
     panel.querySelector("button").onclick = e => {
       e.target.innerText = "取消";
       const box = document.createElement("div");
@@ -65,12 +70,13 @@ function fixture(probes, cap) {
     }
     for (const name of choices[region]) {
       const item = document.createElement("button");
+      item.__reactFiber$fixture = { key: region + "-" + cards.children.length };
       item.innerHTML = "<h4>" + name + '</h4><span>#12345678</span><div class="inline-flex">' +
         (name === "东京二号" ? "ARM" : "PODMAN") + "</div><p>描述 ARM $0.01 起</p><span>$0.29 起</span>";
       item.onclick = () => select(item);
       cards.append(item);
     }
-    select(cards.firstChild);
+    select([...cards.children].find(card => card.__reactFiber$fixture.key === params.get("machine_id")) || cards.firstChild);
   }
   search.oninput = render;
   render();
@@ -161,17 +167,57 @@ async function main() {
     for (const call of calls) assert.deepEqual(call.lines.sort(), ["中国电信", "中国移动"].sort());
     assert.equal(bad, 0);
     assert.equal(await page.locator("#done").innerText(), "4");
-    assert.equal(await page.locator("#ranking button").count(), 4);
+    assert.equal(await page.locator("#ranking .summary-row button").count(), 4);
+    assert.equal(await page.locator(".trend-toggle[aria-expanded=false]").count(), 4);
+    assert.equal(await page.locator(".chart").count(), 0);
+    const plans = page.locator(".plans").first();
+    assert.equal(await plans.locator(".plan").count(), 3);
+    assert.match(await plans.innerText(), /小杯 ARM\s*\$0.29\/月\s*流量 500G/);
+    assert.match(await plans.innerText(), /大杯\s*\$12.00\/年\s*流量 1.5TB/);
+    assert.match(await plans.innerText(), /标准型\s*\$0.80\/月\s*流量未标明/);
     assert.equal(await page.locator(".price").first().innerText(), "$0.29/月起");
+    const buy = page.getByRole("link", { name: /购买 东京三号 ARM/ });
+    const address = new URL(await buy.getAttribute("href"));
+    assert.equal(address.searchParams.get("machine_id"), "JP-1");
+    assert.equal(address.searchParams.get("region"), "JP");
+    const opened = context.waitForEvent("page");
+    await buy.click();
+    const deploy = await opened;
+    await deploy.waitForURL(address.href);
+    await deploy.locator("#qp-latency-open").waitFor();
+    const chosen = deploy.locator("#cards .border-blue-600 h4");
+    assert.equal(await chosen.innerText(), "东京三号 ARM");
+    assert.equal(await deploy.getByRole("alert").count(), 0);
+    // 旧记录由扩展匹配卡片，新记录的编号失效时保留提示，不能替用户选错。
+    address.searchParams.set("machine_id", "expired");
+    await deploy.goto(address.href);
+    await deploy.getByRole("alert").filter({ hasText: "当前机器与榜单不一致" }).waitFor();
+    address.searchParams.delete("machine_id");
+    await deploy.goto(address.href);
+    await chosen.filter({ hasText: "东京三号 ARM" }).waitFor();
+    address.hash = "qp-buy=" + encodeURIComponent(JSON.stringify(["#87654321", "东京三号 ARM"]));
+    await deploy.goto(address.href);
+    await deploy.reload();
+    await deploy.getByRole("alert").filter({ hasText: "已下架" }).waitFor();
+    assert.equal(await chosen.innerText(), "东京二号");
+    await deploy.close();
+    assert.equal(bad, 0);
+    assert.equal(calls.length, 4);
     assert.equal(await page.locator(".reading:visible").count(), 8);
     assert.match(await page.locator(".line-grid").first().innerText(), /中国电信\s*252.8 ms/);
     assert.match(await page.locator("#ranking").innerText(), /149.9 ms/);
-    await page.locator("#ranking button").first().click();
+    await page.locator(".trend-toggle").first().click();
+    assert.equal(await page.locator(".chart:visible").count(), 2);
+    assert.match(await page.locator(".breakdown:visible").innerText(), /当前只有一次测速/);
+    assert.equal(await page.locator(".chart.loss strong").innerText(), "10.0%");
     assert.match(await page.locator(".breakdown:visible").innerText(), /丢包 20.0%/);
     await page.selectOption("#probe", "中国移动");
+    assert.equal(await page.locator(".chart.ms strong").innerText(), "46.9 ms");
+    assert.equal(await page.locator(".chart.loss strong").innerText(), "0.0%");
     assert.match(await page.locator("#ranking").innerText(), /46.9 ms/);
     await page.selectOption("#probe", "");
     await page.locator("#ranking button").first().click();
+    assert.equal(await page.locator(".chart:visible").count(), 0);
     assert.equal(await site.locator("#qp-latency-open").count(), 1);
     assert.equal(context.pages().filter(p => p.url().startsWith(core.url)).length, 1);
     if (process.env.LATENCY_PREVIEW) await page.screenshot({ path: process.env.LATENCY_PREVIEW, fullPage: true });
@@ -235,14 +281,55 @@ async function main() {
     assert.deepEqual(Object.keys(history.at(-1).values).sort(), [...core.probes].sort());
     assert(Object.values(history.at(-1).values).every(Boolean));
     assert.equal(await page.locator(".reading:visible").count(), 23);
+    // 在隔离环境加入多天样本，覆盖旧版无套餐、断线、筛选和窄屏展开。
+    const series = [60, 57, 67, 52, 56, 70, 61, 64, null, 54, 68, 59].map((ms, i) => {
+      const host = { ...history.at(-1).host };
+      if (i < 11) delete host.plans;
+      return { host, slot: i % 3, at: Date.now() - (i === 0 ? 9 : (11 - i) / 2) * core.dayMs,
+        values: Object.fromEntries(core.probes.map(p => [p, ms === null ? null : { ms, loss: i % 3 * 5 }])) };
+    });
+    const setHistory = records => worker.evaluate(({ key, records }) => chrome.storage.local.set({ [key]: records }),
+      { key: core.keys.history, records });
+    await setHistory(series.slice(0, -1));
+    await page.getByText("下次测速时自动补齐流量").waitFor();
+    await page.getByRole("button", { name: "读取套餐" }).click();
+    await page.locator(".plans").filter({ hasText: "流量 500G" }).waitFor();
+    const supplemented = await worker.evaluate(async key => (await chrome.storage.local.get(key))[key], core.keys.history);
+    assert.equal(supplemented.length, series.length - 1);
+    assert.equal(supplemented.at(-1).at, series.at(-2).at);
+    assert.deepEqual(supplemented.at(-1).values, series.at(-2).values);
+    assert.equal(supplemented.at(-1).host.plans[1].traffic, "1.5TB");
+    assert.equal(supplemented[0].host.plans, undefined);
+    assert.equal(calls.length, 9);
+    assert.equal(bad, 0);
+    await page.locator(".trend-toggle").click();
+    await page.locator(".trend-head").filter({ hasText: "10 次测速" }).waitFor();
+    await setHistory(series);
+    await page.locator(".trend-head").filter({ hasText: "11 次测速" }).waitFor();
+    assert.equal((await page.locator(".chart.ms path").getAttribute("d")).split("M").length, 3);
+    assert.equal((await page.locator(".chart.loss path").getAttribute("d")).split("M").length, 2);
+    await page.selectOption("#period", "14");
+    assert.match(await page.locator(".trend-head").innerText(), /12 次测速/);
+    await page.locator(".charts").press("ArrowLeft");
+    assert.equal(await page.locator(".chart.ms strong").innerText(), "68.0 ms");
+    await page.locator(".chart.loss .plot").hover({ position: { x: 1, y: 30 } });
+    assert.equal(await page.locator(".chart.ms strong").innerText(), "60.0 ms");
+    await page.selectOption("#period", "7");
+    await page.emulateMedia({ colorScheme: "dark" });
     for (const width of [1340, 360]) {
       await page.setViewportSize({ width, height: 980 });
       assert(await page.locator("#table-wrap").evaluate(el => el.scrollWidth <= el.clientWidth));
       assert(await page.locator(".reading").evaluateAll(items => items.every(el => el.scrollWidth <= el.clientWidth)));
+      assert(await page.locator(".chart,.plans").evaluateAll(items => items.every(el => el.scrollWidth <= el.clientWidth)));
+      if (process.env.LATENCY_PREVIEW && width === 1340) await page.locator(".board").screenshot({
+        path: process.env.LATENCY_PREVIEW.replace(/\.png$/, "-board.png")
+      });
       if (process.env.LATENCY_PREVIEW) await page.screenshot({
         path: process.env.LATENCY_PREVIEW.replace(/\.png$/, "-" + width + ".png"), fullPage: true
       });
     }
+    await setHistory(history);
+    await page.locator(".trend-toggle").click();
     await page.setViewportSize({ width: 1200, height: 900 });
     cap = 9;
     await page.click("#run");
@@ -259,7 +346,7 @@ async function main() {
     await waitStatus(/登录/);
     assert.equal(context.pages().filter(p => p.url().startsWith(core.url)).length, 1);
     assert.deepEqual(errors, []);
-    console.log("部署页入口、筛选、预览、双路并发、线路分批合并与误测拦截、排名、计划、停止与登录异常测试通过");
+    console.log("部署页入口、筛选、预览、双路并发、线路分批与误测拦截、排名、趋势图、套餐读取、购买链接、计划、停止与登录异常测试通过");
   } finally { await context.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

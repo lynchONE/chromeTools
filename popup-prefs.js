@@ -62,7 +62,7 @@ function setupTabs() {
     link.addEventListener("click", () => switchTab(link.dataset.goto));
   }
 
-  /* 数字键 1–8 直接切换分页（输入框内不拦截） */
+  /* 数字键 1–9 直接切换分页（输入框内不拦截） */
   document.addEventListener("keydown", event => {
     if (document.querySelector("dialog[open]") || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     if (event.target.closest?.("input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, [contenteditable]")) return;
@@ -332,7 +332,7 @@ function setupServerTools() {
         ms.textContent = row.ms.toFixed(1) + " ms";
         const score = document.createElement("b");
         score.textContent = row.score.toFixed(1) + " 分";
-        item.append(name, ms, score);
+        item.append(name, ms, score, latencyCore.purchaseLink(row));
         ranking.append(item);
       }
     } catch {

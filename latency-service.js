@@ -21,7 +21,7 @@
     const tab = await chrome.tabs.create({ url: job.address, active: false });
     channel.id = tab.id;
     job.tabs.add(tab.id);
-    await put(keys.run, snapshot(job));
+    if (job.state) await put(keys.run, snapshot(job));
     for (let i = 0; i < 80; i++) {
       guard(job);
       const current = await chrome.tabs.get(tab.id);
@@ -47,7 +47,7 @@
           .catch(() => { throw new Error("测速页已关闭或无法连接。"); }),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error("部署页操作超时。")),
-            task.host ? (job.cfg.timeout + 60) * 1000 : 45000);
+            task.action === "measure" ? (job.cfg.timeout + 60) * 1000 : 45000);
         })
       ]);
       guard(job);
@@ -98,6 +98,27 @@
         job.state.retried++;
         await pause(job);
       }
+    }
+  }
+
+  // 只为用户点选的旧记录补齐套餐。与测速、定时任务串行，不改动进度和样本时间。
+  async function readPlans(id, at) {
+    const records = await get(keys.history) || [];
+    const record = records.find(r => r.host.id === id && r.at === at);
+    const cfg = config(await get(keys.config));
+    if (!record || !latencyCore.matches(record.host, cfg)) throw new Error("记录已更新，请刷新榜单。");
+    const host = { ...record.host };
+    host.word = cfg.keywords.find(word => latencyCore.clean(host.name + " " + (host.tags || "")).includes(word));
+    const job = { cfg, address: url + "#qp-latency-" + crypto.randomUUID(), tabs: new Set() };
+    const channel = {};
+    try {
+      const tab = await openTab(job, channel);
+      const result = await request(job, tab, { action: "plans", host });
+      if (!result.cost?.plans?.length) throw new Error(result.skip || "未读到套餐，请刷新扩展后重试。");
+      Object.assign(record.host, result.cost, { plansAt: Date.now() });
+      await put(keys.history, records);
+    } finally {
+      await resetTab(job, channel);
     }
   }
 
@@ -286,6 +307,7 @@
         return;
       }
       if (active) throw new Error("任务运行中，请先停止或等待完成。");
+      if (msg.action === "plans") return readPlans(msg.id, msg.at);
       const cfg = config(msg.config);
       if (msg.action === "save") {
         // 启用计划从下一次开始，不在保存时突然打开测试页。

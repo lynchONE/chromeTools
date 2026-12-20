@@ -83,6 +83,39 @@ const latencyCore = (() => {
     return "$" + host.price.toFixed(2) + (host.monthly ? "/月起" : " 起");
   }
 
+  function purchaseUrl(host) {
+    const target = new URL(url);
+    target.searchParams.set("region", host.region);
+    if (host.machineId) target.searchParams.set("machine_id", host.machineId);
+    // 旧记录没有站内机器编号。将核对信息放在片段中，不发给站点。
+    target.hash = "qp-buy=" + encodeURIComponent(JSON.stringify([host.seller, host.name]));
+    return target.href;
+  }
+
+  function purchaseLink(host) {
+    const link = document.createElement("a");
+    link.href = purchaseUrl(host);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "购买 ↗";
+    link.title = "购买 " + host.name + " · " + host.region + " · " + host.seller;
+    link.setAttribute("aria-label", link.title);
+    return link;
+  }
+
+  // 按当前榜单的线路逐次汇总。未发起的线路不计丢包，全部失败时延迟留空。
+  function trend(row) {
+    return row.records.map(({ at, values }) => {
+      const tested = row.stats.map(s => values[s.line]).filter(v => v !== undefined);
+      const success = tested.filter(Boolean);
+      return {
+        at,
+        ms: success.length ? mean(success.map(v => v.ms)) : null,
+        loss: tested.length ? mean(tested.map(v => v?.loss ?? 100)) : null
+      };
+    }).sort((a, b) => a.at - b.at);
+  }
+
   function rank(records, cfg, { days = 7, probe = "", now = Date.now() } = {}) {
     const firstDay = clock(now - (days - 1) * dayMs).day;
     const hosts = new Map();
@@ -97,7 +130,10 @@ const latencyCore = (() => {
         host.latest = rec.at;
         host.price = rec.host.price;
         host.monthly = rec.host.monthly;
+        host.plans = rec.host.plans;
+        host.plansAt = rec.host.plansAt;
         host.regionName = rec.host.regionName;
+        host.machineId = rec.host.machineId;
       }
       host.records.push(rec);
       hosts.set(id, host);
@@ -134,6 +170,6 @@ const latencyCore = (() => {
     return rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.loss - b.loss ||
       b.records.length - a.records.length || a.name.localeCompare(b.name, "zh-CN"));
   }
-  return { url, keys, groups, probes, batchSize, batches, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank, priceLabel };
+  return { url, keys, groups, probes, batchSize, batches, defaults, dayMs, config, matches, clean, clock, schedule, reading, rank, trend, priceLabel, purchaseUrl, purchaseLink };
 })();
 if (typeof module !== "undefined") module.exports = latencyCore;

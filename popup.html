@@ -16,11 +16,13 @@
   <script src="site-checkin-core.js" defer></script>
   <script src="forum-preview-core.js" defer></script>
   <script src="update-core.js" defer></script>
+  <script src="token-core.js" defer></script>
   <script src="popup-subtitles.js" defer></script>
   <script src="popup-prefs.js" defer></script>
   <script src="popup-address.js" defer></script>
   <script src="popup-huawei.js" defer></script>
   <script src="popup-site-checkin.js" defer></script>
+  <script src="popup-token.js" defer></script>
   <script src="popup-update.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
@@ -68,6 +70,10 @@
           <span class="nav-label">自动签到</span>
           <span id="nav-huawei-dot" class="nav-dot" hidden></span>
         </button>
+        <button class="nav-item" role="tab" type="button" data-tab="token" aria-selected="false" aria-controls="pane-token">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.85 12.15 8.15-8.15"/><path d="m16 7 2 2"/><path d="m19 4 2 2"/></svg>
+          <span class="nav-label">Token 提取</span>
+        </button>
         <button class="nav-item" role="tab" type="button" data-tab="purify" aria-selected="false" aria-controls="pane-purify">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.8c0 4.4 3.2 8.2 7.5 9.2 4.3-1 7.5-4.8 7.5-9.2V6L12 3Z"/><path d="m9.2 12.2 2 2 3.8-4"/></svg>
           <span class="nav-label">本站设置</span>
@@ -77,7 +83,7 @@
       <div class="sidebar-foot">
         <button id="sidebar-update-btn" type="button" class="sidebar-update" title="检查扩展版本更新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.18.6</span>
+          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.20.0</span>
           <span id="sidebar-update-dot" class="nav-dot" hidden></span>
         </button>
         <button type="button" class="appearance-toggle sidebar-appearance" data-appearance-toggle></button>
@@ -530,6 +536,53 @@
           </div>
         </section>
 
+        <!-- Token 提取 -->
+        <section id="pane-token" class="pane" role="tabpanel" data-pane="token" hidden>
+          <div id="tok-site-tabs" class="tok-site-tabs" role="group" aria-label="选择要提取 Token 的网站"></div>
+
+          <div class="card hw-hero-card tok-hero-card">
+            <div class="hw-hero-main">
+              <div class="hw-hero-top">
+                <span id="tok-hero-dot" class="hw-dot" aria-hidden="true"></span>
+                <b id="tok-hero-title" class="hw-account-title">X / Twitter</b>
+                <button id="tok-account-pill" type="button" class="tok-account-pill" hidden></button>
+              </div>
+              <p id="tok-hero-sub" role="status" class="hw-hero-sub">正在检查读取权限…</p>
+            </div>
+            <div class="hw-hero-actions">
+              <button id="tok-primary-btn" type="button" class="addr-quick-cta is-primary">授权并提取</button>
+              <button id="tok-secondary-btn" type="button" class="link-btn" hidden>刷新</button>
+            </div>
+          </div>
+
+          <div id="tok-quick-bar" class="tok-quick-bar" hidden></div>
+
+          <div id="tok-search-wrap" class="tok-search-wrap" hidden>
+            <input id="tok-search-input" type="search" class="tok-search-input" placeholder="按名称或域名筛选当前网站 Cookie…" aria-label="筛选当前网站 Cookie">
+          </div>
+
+          <div id="tok-list-head" class="pane-head" hidden>
+            <h2><span id="tok-list-title">关键凭证</span> <span id="tok-list-count" class="count-tag">0 项</span></h2>
+            <span id="tok-list-meta" class="pane-sub"></span>
+          </div>
+          <div id="tok-field-list" class="card tok-list" role="list"></div>
+
+          <details id="tok-others-wrap" class="card tok-others-card" hidden>
+            <summary id="tok-others-summary" class="tok-others-summary">展开查看其他 Cookie</summary>
+            <div id="tok-others-list" class="tok-list tok-list-inner" role="list"></div>
+          </details>
+
+          <div class="tok-foot">
+            <div class="tok-perm-row">
+              <span id="tok-perm-status" class="pane-sub">尚未开启 Cookie 读取权限</span>
+              <div class="tok-perm-actions">
+                <button id="tok-revoke-all" type="button" class="link-btn danger-link" hidden>撤销读取权限</button>
+              </div>
+            </div>
+            <p class="pane-tip">仅在本地弹窗临时读取，不保存、不上传；请妥善保管 Token，切勿泄露给他人。</p>
+          </div>
+        </section>
+
         <!-- 本站设置 -->
         <section id="pane-purify" class="pane" role="tabpanel" data-pane="purify" hidden>
           <div class="pane-head">
@@ -564,7 +617,7 @@
           <div class="pane-head"><h2>版本与热更新</h2></div>
           <div class="card upd-setting-card">
             <div class="upd-setting-info">
-              <strong id="purify-update-ver">v1.18.6</strong>
+              <strong id="purify-update-ver">v1.20.0</strong>
               <span id="purify-update-hint">可点击检查 GitHub 最新版本</span>
             </div>
             <button id="purify-open-update" type="button" class="hw-mini-btn">检查更新</button>

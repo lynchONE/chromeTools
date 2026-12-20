@@ -800,3 +800,24 @@
 - 确认 Chrome 仍运行 v1.18.2，绑定目录已有 v1.18.5，旧后台仍允许重复下载相同版本，触发助手的防降级检查。
 - 弹窗读取当前扩展自身的清单并核对公钥，优先用本地文件版本判断是否待重载。新版已经就位时，两个入口显示「待重新加载」，点击主按钮直接重载。保留助手防降级校验，重载后不再显示已失效的同版本报错。
 - 修改的 JS、CJS 通过 `node --check`。通过 `tests/extension-update.cjs`、`tests/fixed-id-path.cjs` 和 `tests/popup-ui.cjs`。隔离 Chromium 测试先加载 v1.18.2 清单，再替换为新清单，验证助手缓存过旧时仍可直接重载。实际 Chrome 已重载到 v1.18.6，固定 ID 未变，助手 v1.1.2 已就绪。
+
+## 第六十三阶段：新增「Token 提取」侧栏菜单与主流网站凭证一键获取（v1.19.0）
+
+- 扩展升至 v1.19.0，保留固定扩展 ID 与公钥不变，并在 `manifest.json` 中仅通过 `optional_permissions`（`cookies`）与 `optional_host_permissions` 按需申请最小站点权限，不影响未启用该功能的普通用户。
+- 弹窗左侧新增第 8 项「Token 提取」菜单栏（快捷键 `8`，原「本站设置」顺延至 `9`），微调侧栏垂直节拍确保 9 项导航与底部版本/主题切换在 `604×524` 窗口内无裁切、无溢出。
+- 新增纯逻辑核心模块 `token-core.js` 与弹窗交互模块 `popup-token.js`：内置 X / Twitter（默认首位，提取 `auth_token`、`ct0`、`twid` 并自动解码数字账号 UID，支持 `auth_token`、`auth_token:ct0`、`关键 Cookie 串`、`全部 Cookie 串` 与 `JSON` 一键复制）、GitHub、Bilibili、知乎、微博、小红书、Reddit、Notion 共 8 个主流站点预设，以及「当前网站」通用智能 Token 识别与关键词筛选；兼容当前标签页所属 Cookie Store。
+- 所有敏感 Token 默认脱敏遮罩显示（支持单行显隐切换，离页自动复位），零网络请求、零持久化存储，支持一键撤销读取权限。
+- 已通过全部修改与新增 JS/CJS 文件的 `node --check`，以及 `tests/token-extractor.cjs`（核心逻辑、脱敏、导出、安全边界与隔离 Chromium 浏览器集成测试）、`tests/popup-ui.cjs`（含 `1–9` 键盘导航、侧栏高度与浅深双色布局验证）、`tests/extension-update.cjs`、`tests/address-autofill.cjs`、`tests/huawei-grow.cjs` 与 `tests/fixed-id-path.cjs`。
+
+## 第六十四阶段：独角鲸云延迟榜直达服务器购买页（v1.20.0）
+
+- 完整榜单和「搞鸡」弹窗前三名新增「购买 ↗」。测速时从部署页机器卡片的 React 键读取站内机器编号。链接通过 `region` 和 `machine_id` 打开对应配置区，保留原有机器名展开明细的操作。
+- 未取得编号的记录按地区、商家编号和机器名匹配。遇到重名、下架或编号不符时提示手动核对，不选套餐、不下单。扩展固定公钥和权限不变。
+- 已通过修改及新增脚本的 `node --check` 和 `tests/latency.cjs`、`tests/latency-service.cjs`、`tests/latency-ui.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs`。浏览器测试在隔离的 Edge 中使用模拟部署页，覆盖直达、旧记录定位、编号失效和商家不符，未进行真实购买。
+
+## 第六十五阶段：独角鲸云单机趋势与套餐流量（v1.20.0）
+
+- 榜单每台机器新增默认收起的延迟与丢包折线图。两图按实际测速时间对齐，支持指针、触摸和方向键联动查看，随线路及统计周期切换。单样本显示为点，整次失败时延迟断线，未发起的线路不计入丢包。
+- 逐张读取选中机器的套餐名称、价格、计费周期和流量，在各线路下方直接展示。旧记录可单独点击「读取套餐」，复用地区、商家、机器名和已有编号核对逻辑，保留测速时间、样本数及原有测量值。
+- 只读核对了真实中文部署页的套餐字段。隔离 Chromium 测试使用模拟部署页，验证套餐与流量配对、旧记录补齐、图表联动、折叠状态及桌面和 360 像素窄屏布局。未在真实账号上测速或下单。
+- 修改的 JS/CJS 文件均通过 `node --check`。`tests/latency.cjs`、`tests/latency-service.cjs`、`tests/latency-ui.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs` 和 `tests/fixed-id-path.cjs` 均通过。工作区版本已从 HEAD 的 1.18.6 升至 1.20.0，按仓库规则沿用当前版本，固定公钥和扩展权限保持不变。

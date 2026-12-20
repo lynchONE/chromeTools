@@ -9,6 +9,7 @@
   const slots = ["早上", "中午", "晚上"];
   let cfg = defaults, records = [], run, lines, toastTimer;
   const expanded = new Set();
+  let loadingPlans = false;
   const when = at => core.clock(at).day.slice(5) + " " + core.clock(at).time;
   const decimal = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const ms = n => n === null ? "—" : decimal.format(n) + " ms";
@@ -110,6 +111,39 @@
     }
   }
 
+  function drawPlans(parent, row) {
+    const list = add(parent, "div", undefined, "plans");
+    if (!row.plans?.length) {
+      const read = add(list, "button", "读取套餐", "text read-plans");
+      read.title = "仅查询这台机器的套餐价格和流量，不启动测速";
+      read.onclick = async () => {
+        if (loadingPlans) return toast("正在读取套餐，请稍候。");
+        if (run?.running) return toast("请等待本轮任务完成后再读取套餐。");
+        loadingPlans = read.disabled = true;
+        read.textContent = "正在读取…";
+        try {
+          const res = await chrome.runtime.sendMessage({ type: "quiet-play:latency", action: "plans", id: row.id, at: row.latest });
+          if (!res?.ok) throw new Error(res?.error);
+        } catch (e) {
+          toast(/[一-龥]/.test(e.message) ? e.message : "读取套餐失败，请检查登录状态并重试。");
+        } finally {
+          loadingPlans = read.disabled = false;
+          read.textContent = "读取套餐";
+        }
+      };
+      add(list, "span", row.plans ? "未读到套餐信息" : "下次测速时自动补齐流量");
+      return;
+    }
+    list.title = "套餐读取时间（北京时间）" + when(row.plansAt || row.latest);
+    add(list, "span", "套餐");
+    for (const plan of row.plans) {
+      const item = add(list, "span", undefined, "plan");
+      add(item, "span", plan.name);
+      add(item, "strong", plan.fee || "未标价");
+      add(item, "span", plan.traffic ? "流量 " + plan.traffic : "流量未标明");
+    }
+  }
+
   function drawTable() {
     const rows = core.rank(records, cfg, { days: Number($("period").value), probe: $("probe").value });
     $("count").textContent = rows.length + " 台";
@@ -125,7 +159,9 @@
       const machine = add(tr, "td");
       const toggle = add(machine, "button", row.name, "text");
       add(machine, "small", (row.regionName || row.region) + " · " + row.seller);
-      add(tr, "td", core.priceLabel(row), "price");
+      const price = add(tr, "td");
+      add(price, "span", core.priceLabel(row), "price");
+      price.append(core.purchaseLink(row));
       add(tr, "td", ms(row.ms));
       add(tr, "td", row.jitter === null ? (row.ms === null ? "—" : "样本不足") : ms(row.jitter));
       add(tr, "td", pct(row.loss));
@@ -141,10 +177,18 @@
         chip.dataset.tone = !s.total ? "missing" : s.ms === null ? "failed" : s.ms < 100 ? "fast" : s.ms >= 200 ? "slow" : "normal";
         chip.title = "丢包 " + pct(s.loss) + " · 成功 " + s.success + "/" + s.total;
       }
+      const footer = add(lineCell, "div", undefined, "line-footer");
+      drawPlans(footer, row);
+      const trendButton = add(footer, "button", undefined, "text trend-toggle");
       const extra = add(body, "tr", undefined, "breakdown");
+      extra.id = "history-" + i;
+      toggle.setAttribute("aria-controls", extra.id);
+      trendButton.setAttribute("aria-controls", extra.id);
       function expand(open) {
         extra.hidden = !open;
         toggle.setAttribute("aria-expanded", String(open));
+        trendButton.setAttribute("aria-expanded", String(open));
+        trendButton.textContent = open ? "收起趋势" : "延迟与丢包趋势";
         if (open && !extra.cells.length) {
           const cell = add(extra, "td");
           cell.colSpan = tr.cells.length;
@@ -152,7 +196,7 @@
         }
       }
       expand(expanded.has(row.id));
-      toggle.onclick = () => {
+      toggle.onclick = trendButton.onclick = () => {
         if (extra.hidden) expanded.add(row.id);
         else expanded.delete(row.id);
         expand(expanded.has(row.id));
@@ -160,12 +204,110 @@
     });
   }
 
+  function svg(parent, tag, attrs) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+    parent.append(el);
+    return el;
+  }
+
+  function drawTrend(cell, row) {
+    const points = core.trend(row);
+    const first = points[0].at, last = points.at(-1).at;
+    const xs = points.map(p => last === first ? 50 : 100 * (p.at - first) / (last - first));
+    const head = add(cell, "div", undefined, "trend-head");
+    add(head, "strong", $("probe").value || "全部已选线路");
+    add(head, "span", points.length + " 次测速");
+    const time = add(head, "span", undefined, "push");
+    const charts = add(cell, "div", undefined, "charts");
+    const markers = [];
+    let index = points.length - 1;
+    function highlight(i) {
+      index = i;
+      time.textContent = when(points[i].at) + " 北京时间";
+      for (const update of markers) update(i);
+    }
+
+    for (const [key, title, format] of [["ms", "平均延迟", ms], ["loss", "丢包率", pct]]) {
+      const card = add(charts, "div", undefined, "chart " + key);
+      const label = add(card, "div", title, "bar");
+      const reading = add(label, "strong", undefined, "push");
+      const values = points.map(p => p[key]).filter(Number.isFinite);
+      if (!values.length) {
+        add(card, "p", key === "ms" ? "没有成功返回的延迟样本" : "暂无丢包数据", "no-values");
+        continue;
+      }
+      // 两图共用时间轴，延迟按实际范围缩放，丢包从 0 开始。
+      const min = Math.min(...values), max = Math.max(...values);
+      const pad = Math.max(1, (max - min) * 0.12);
+      const low = key === "loss" ? 0 : Math.max(0, Math.floor(min - pad));
+      const high = key === "loss" ? Math.min(100, Math.max(1, Math.ceil(max))) : Math.ceil(max + pad);
+      const plot = add(card, "div", undefined, "plot");
+      for (const ratio of [0, 0.5, 1]) {
+        const tick = add(plot, "div", undefined, "tick");
+        tick.style.top = ratio * 100 + "%";
+        add(tick, "span", String(high - ratio * (high - low)) + (key === "loss" ? "%" : ""));
+      }
+      const graph = svg(plot, "svg", { width: "100%", height: "100%", "aria-hidden": true });
+      const curve = svg(graph, "svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", overflow: "visible" });
+      let path = "", start = true;
+      const ys = points.map((p, i) => {
+        if (p[key] === null) { start = true; return null; }
+        const y = (high - p[key]) * 100 / (high - low);
+        path += (start ? "M" : "L") + xs[i] + " " + y;
+        start = false;
+        if (points.length <= 60 || points[i - 1]?.[key] == null && points[i + 1]?.[key] == null) {
+          svg(graph, "circle", { cx: xs[i] + "%", cy: y + "%", r: 2.5 });
+        }
+        return y;
+      });
+      svg(curve, "path", { d: path, fill: "none", stroke: "currentColor", "stroke-width": 2,
+        "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" });
+      const cursor = svg(graph, "line", { y1: 0, y2: "100%", stroke: "currentColor", "stroke-dasharray": "3 3" });
+      const dot = svg(graph, "circle", { r: 4, stroke: "var(--surface)", "stroke-width": 1.5 });
+      const axis = add(card, "div", undefined, "axis");
+      add(axis, "span", when(first));
+      if (last !== first) add(axis, "span", when(last));
+      markers.push(i => {
+        reading.textContent = format(points[i][key]);
+        cursor.setAttribute("x1", xs[i] + "%");
+        cursor.setAttribute("x2", xs[i] + "%");
+        dot.setAttribute("cx", xs[i] + "%");
+        dot.setAttribute("cy", (ys[i] ?? 0) + "%");
+        dot.setAttribute("visibility", ys[i] === null ? "hidden" : "visible");
+      });
+      plot.onpointermove = plot.onpointerdown = event => {
+        const rect = plot.getBoundingClientRect();
+        const x = 100 * (event.clientX - rect.left) / rect.width;
+        highlight(xs.reduce((best, v, i) => Math.abs(v - x) <= Math.abs(xs[best] - x) ? i : best, 0));
+      };
+    }
+    highlight(index);
+    if (points.length === 1) {
+      add(cell, "p", "当前只有一次测速，积累更多样本后可查看连线。");
+    } else {
+      charts.tabIndex = 0;
+      charts.setAttribute("role", "group");
+      charts.setAttribute("aria-label", "延迟和丢包趋势，按左右方向键切换测速记录");
+      charts.onkeydown = event => {
+        if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        event.preventDefault();
+        highlight(Math.max(0, Math.min(points.length - 1, index + (event.key === "ArrowLeft" ? -1 : 1))));
+      };
+    }
+  }
+
   // 批量测速时只为已展开的机器生成明细，减少榜单刷新开销。
   function drawHistory(cell, row) {
-    add(cell, "strong", row.slots.map((s, index) => (slots[index] || "手动") + " " +
-      (s.count ? (s.ms === null ? "失败" : ms(s.ms)) : "未测")).join("　"));
+    drawTrend(cell, row);
+    const summary = add(cell, "div", undefined, "slot-summary");
+    row.slots.forEach((s, index) => add(summary, "strong", (slots[index] || "手动") + " " +
+      (s.count ? (s.ms === null ? "失败" : ms(s.ms)) : "未测")));
+    const lines = add(cell, "details");
+    add(lines, "summary", "各线路统计 · " + row.stats.length + " 条");
+    lines.open = row.stats.length <= 3;
     for (const s of row.stats) {
-      add(cell, "p", s.line + "　均值 " + ms(s.ms) + "　波动 " + ms(s.variation) + "　丢包 " +
+      add(lines, "p", s.line + "　均值 " + ms(s.ms) + "　波动 " + ms(s.variation) + "　丢包 " +
         pct(s.loss) + "　成功 " + s.success + "/" + s.total);
     }
     const history = add(cell, "details");
