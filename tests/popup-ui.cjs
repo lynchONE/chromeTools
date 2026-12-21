@@ -162,12 +162,32 @@ async function main() {
     const projects = page.locator("#checkin-project-tabs [role=tab]");
     assert.equal(await projects.count(), 3);
     assert.equal(await page.locator("#hw-task-list details").count(), 5);
+    await worker.evaluate(() => chrome.storage.local.set({
+      [huaweiGrowCore.HUAWEI_SETTINGS_KEY]: { enabled: true, runTime: "00:00" },
+      [huaweiGrowCore.HUAWEI_DATA_KEY]: {
+        loggedIn: true, lastRunDate: huaweiGrowCore.todayYmd(), lastError: "成长中心维护中",
+        autoRetry: { failures: 1, nextAt: new Date().setHours(23, 59, 59, 999) }
+      }
+    }));
+    await page.locator("#hw-hero-sub").filter({ hasText: "23:59 自动重试" }).waitFor();
+    assert.match(await page.innerText("#hw-next-time"), /23:59 自动重试/);
+    assert.equal(await page.locator("#hw-run-now").isEnabled(), true);
+    await projects.first().click();
+    assert.equal(await page.locator("#hw-sync-now").innerText(), "刷新状态", "重试等待期间打开分页不应静默刷新");
+    await worker.evaluate(async () => {
+      const key = huaweiGrowCore.HUAWEI_DATA_KEY;
+      const data = (await chrome.storage.local.get(key))[key];
+      data.autoRetry = { failures: 6, nextAt: 0 };
+      await chrome.storage.local.set({ [key]: data });
+    });
+    await page.locator("#hw-hero-sub").filter({ hasText: "今日已停止自动重试" }).waitFor();
     await click('[data-tag="daily_login"] summary');
     await page.locator('[data-tag="daily_login"] details[open]').waitFor();
     await worker.evaluate(() => {
       const at = Date.now();
       const day = huaweiGrowCore.todayYmd();
       return chrome.storage.local.set({
+        [huaweiGrowCore.HUAWEI_SETTINGS_KEY]: huaweiGrowCore.DEFAULT_SETTINGS,
         "quiet-play:huawei-grow:data": {
           loggedIn: true, lastSyncAt: at, lastSyncDate: day,
           tasks: { daily_login: { isFinish: true, runDate: day, runAt: at, runDetail: "任务完成" } }

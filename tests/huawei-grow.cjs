@@ -409,6 +409,8 @@ async function runServiceTests() {
   const createdTabs = [];
   const removedTabs = [];
   let tabSeq = 100;
+  let onAlarm;
+  let clock = Date;
 
   let scenario = {
     loggedIn: true,
@@ -436,6 +438,7 @@ async function runServiceTests() {
   const fakeFetch = async (url, opts = {}) => {
     const u = String(url);
     if (u.endsWith("/v1/hdgrowservice/user/info")) {
+      if (scenario.unavailable) return makeResponse(503, "维护中");
       if (!scenario.loggedIn) return makeResponse(401, { code: 401, message: "unauthorized" });
       return makeResponse(200, {
         code: 0,
@@ -461,7 +464,7 @@ async function runServiceTests() {
     }
     if (u.endsWith("/v1/hdgrowservice/user/sign-in")) {
       if (scenario.signInCode !== 0) {
-        return makeResponse(200, { code: scenario.signInCode, message: "未实名认证" });
+        return makeResponse(200, { code: scenario.signInCode, message: scenario.signInCode === 20020 ? "未实名认证" : "签到暂时关闭" });
       }
       scenario.signedInOnServer = true;
       return makeResponse(200, { code: 0, data: { signed: false, points: 10, total_points: 220 } });
@@ -586,10 +589,10 @@ async function runServiceTests() {
       }
     },
     alarms: {
-      create: async (name, info) => { alarmsMap.set(name, { name, scheduledTime: info.when || (Date.now() + (info.delayInMinutes || 1) * 60000) }); },
+      create: async (name, info) => { alarmsMap.set(name, { name, scheduledTime: info.when || (clock.now() + (info.delayInMinutes || 1) * 60000) }); },
       clear: async name => { alarmsMap.delete(name); },
       get: async name => alarmsMap.get(name) || null,
-      onAlarm: { addListener: () => {} }
+      onAlarm: { addListener: fn => { onAlarm = fn; } }
     },
     notifications: {
       create: async (id, opt) => { notifications.push({ id, ...opt }); },
@@ -789,6 +792,124 @@ async function runServiceTests() {
   assert.ok(alarmsMap.has(core.HUAWEI_CATCHUP_ALARM_NAME), "错过设定时间后下午开机应安排延迟补跑闹钟");
   assert.equal("periodicTasks" in core.defaultData(), false, "默认状态不应再包含已移除的周月任务列表");
   assert.equal(core.periodicTaskSnapshot, undefined, "核心模块不应再导出周月任务快照函数");
+
+  // 场景 E：成长中心维护中。模拟休眠、闹钟丢失及后台重启，不等待真实时间。
+  let now = new Date(2026, 11, 8, 10).getTime();
+  clock = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  };
+  const coreCode = fs.readFileSync(path.join(__dirname, "..", "huawei-grow-core.js"), "utf8");
+  const catchup = core.HUAWEI_CATCHUP_ALARM_NAME;
+  const state = () => storageMap.get(core.HUAWEI_DATA_KEY);
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  async function restartWorker() {
+    const worker = vm.createContext({ chrome: fakeChrome, Date: clock, setTimeout: fn => fn(), clearTimeout: () => {} });
+    vm.runInContext(coreCode, worker);
+    vm.runInContext(serviceCode, worker);
+    await flush();
+    return worker;
+  }
+  async function fireAlarm(name) {
+    alarmsMap.delete(name);
+    onAlarm({ name });
+    await flush();
+  }
+  storageMap.clear();
+  alarmsMap.clear();
+  tabStore.delete(1);
+  storageMap.set(core.HUAWEI_SETTINGS_KEY, { tasks: Object.fromEntries(core.DAILY_TASK_TAGS.map(tag => [tag, tag === "daily_login"])) });
+  scenario.unavailable = true;
+  scenario.signedInOnServer = false;
+  let worker = await restartWorker();
+  await fireAlarm(core.HUAWEI_ALARM_NAME);
+  assert.equal(state().lastSyncAt, 0, "从未成功同步过也应进入梯度重试");
+  assert.equal(state().lastRunDate, "2026-12-08");
+  for (const minutes of [15, 30, 60, 120, 240]) {
+    const due = now + minutes * 60000;
+    const count = createdTabs.length;
+    assert.equal(state().autoRetry.nextAt, due);
+    assert.equal(alarmsMap.get(catchup)?.scheduledTime, due);
+    now += 60000;
+    alarmsMap.delete(catchup);
+    worker = await restartWorker();
+    assert.equal(alarmsMap.get(catchup)?.scheduledTime, due, "重启后按原时刻恢复");
+    await worker.initHuaweiGrowScheduler();
+    await worker.handleGrowHomeTabLoaded(core.GROW_HOME_URL, 1);
+    await fireAlarm(catchup);
+    await fireAlarm(core.HUAWEI_ALARM_NAME);
+    assert.equal(createdTabs.length, count, "提前唤醒、页面加载或旧闹钟都不能提前打开辅助页");
+    assert.equal(alarmsMap.get(catchup)?.scheduledTime, due);
+    now = due;
+    await fireAlarm(catchup);
+    assert.equal(createdTabs.length, count + 1, "到期只尝试一次");
+  }
+  assert.equal(state().autoRetry.nextAt, 0);
+  const stoppedCount = createdTabs.length;
+  worker = await restartWorker();
+  await fireAlarm(catchup);
+  await fireAlarm(core.HUAWEI_ALARM_NAME);
+  assert.equal(alarmsMap.has(catchup), false);
+  assert.equal(createdTabs.length, stoppedCount, "重试耗尽后当日停止");
+
+  now = new Date(2026, 11, 9, 10).getTime();
+  alarmsMap.clear();
+  worker = await restartWorker();
+  assert.equal(alarmsMap.get(catchup)?.scheduledTime, now + 24000, "只有昨日失败记录也应正常补跑");
+  now += 24000;
+  await fireAlarm(catchup);
+  assert.equal(state().autoRetry.failures, 1, "跨日从第一档重新开始");
+  const retryAt = state().autoRetry.nextAt;
+  await worker.saveHuaweiSettings({ enabled: false });
+  assert.equal(alarmsMap.has(catchup), false);
+  await fireAlarm(catchup);
+  assert.equal(createdTabs.length, stoppedCount + 1);
+  await worker.saveHuaweiSettings({ enabled: true });
+  assert.equal(alarmsMap.get(catchup)?.scheduledTime, retryAt);
+  await worker.runHuaweiDailyTasks({ reason: "manual" });
+  assert.equal(state().autoRetry.nextAt, retryAt, "手动失败不改变重试计划");
+  scenario.unavailable = false;
+  await worker.runHuaweiDailyTasks({ reason: "manual" });
+  assert.equal(state().tasks.daily_login.isFinish, true, "手动签到可跳过等待");
+  assert.equal(state().autoRetry, null);
+  assert.equal(alarmsMap.has(catchup), false, "手动成功后必须取消重试");
+
+  // 场景 F：仅签到接口失败，其余子任务不随它重跑。恢复前再次连接失败仍保留重试范围。
+  now = new Date(2026, 11, 10, 10).getTime();
+  scenario.signInCode = 50001;
+  scenario.signedInOnServer = false;
+  await fireAlarm(core.HUAWEI_ALARM_NAME);
+  assert.equal(state().autoRetry.signInOnly, true);
+  await worker.saveHuaweiSettings({ tasks: { daily_login: false, ai_devspace_try: true } });
+  assert.equal(alarmsMap.has(catchup), false, "取消勾选签到后不再重试此项");
+  await worker.saveHuaweiSettings({ tasks: { daily_login: true } });
+  assert.equal(alarmsMap.get(catchup)?.scheduledTime, state().autoRetry.nextAt);
+  now = state().autoRetry.nextAt;
+  scenario.unavailable = true;
+  await fireAlarm(catchup);
+  assert.equal(state().autoRetry.nextAt, now + 30 * 60000);
+  now = state().autoRetry.nextAt;
+  scenario.unavailable = false;
+  scenario.signInCode = 0;
+  await fireAlarm(catchup);
+  assert.equal(state().tasks.daily_login.isFinish, true);
+  assert.equal(state().tasks.ai_devspace_try.runStatus, "idle", "签到重试不能启动其他子任务");
+  assert.equal(state().autoRetry, null);
+  assert.equal(alarmsMap.has(catchup), false);
+
+  now = new Date(2026, 11, 11, 10).getTime();
+  await worker.saveHuaweiSettings({ tasks: { ai_devspace_try: false } });
+  scenario.signInCode = 20020;
+  scenario.signedInOnServer = false;
+  await fireAlarm(core.HUAWEI_ALARM_NAME);
+  assert.equal(state().tasks.daily_login.runStatus, "need_realname");
+  assert.equal(state().autoRetry, null, "需要实名时停止自动重试");
+  assert.equal(alarmsMap.has(catchup), false);
+  now = new Date(2026, 11, 12, 23, 55).getTime();
+  scenario.unavailable = true;
+  await fireAlarm(core.HUAWEI_ALARM_NAME);
+  assert.equal(state().autoRetry.nextAt, 0, "重试不跨午夜");
+  assert.equal(alarmsMap.has(catchup), false);
 }
 
 /* 针对 AI 云原生任务 401 自愈场景的专项服务编排单测 */
@@ -1301,7 +1422,7 @@ async function main() {
   await runServiceTests();
   await runAiNativeRecoveryTests();
   await runHarmonyStarTests();
-  console.log("华为云每日积分模块单元测试全部通过（核心逻辑 + 桥接脚本 + GitCode白名单与自愈 + 服务编排 + AI云原生401自愈 + 鸿蒙Star边界）");
+  console.log("华为云每日积分模块单元测试全部通过（核心逻辑 + 桥接脚本 + GitCode白名单与自愈 + 服务编排与梯度重试 + AI云原生401自愈 + 鸿蒙Star边界）");
 }
 
 main().catch(err => {

@@ -822,3 +822,10 @@
 - 只读核对了真实中文部署页的套餐字段。隔离 Chromium 测试使用模拟部署页，验证套餐与流量配对、旧记录补齐、图表联动、折叠状态及桌面和 360 像素窄屏布局。未在真实账号上测速或下单。
 - 合并远端 `master` 的 v1.20.0，保留已有的 Token 提取和服务器购买链接。清单与弹窗版本同步升至 v1.21.0，固定公钥和扩展权限保持不变。
 - 修改的 JS/CJS 文件均通过 `node --check`。`tests/latency.cjs`、`tests/latency-service.cjs`、`tests/latency-ui.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs` 和 `tests/fixed-id-path.cjs` 均通过。
+
+## 第六十六阶段　华为云自动签到梯度重试（v1.21.1）
+
+- 修复成长中心连接失败后，后台每次唤醒都可能把当天任务判为漏跑、再次安排约 24 秒后补跑的问题。首次漏跑仍短暂等待网络就绪。自动执行失败后保留失败次数和下次重试时间，间隔依次为 15、30、60、120、240 分钟，当天最多重试 5 次，不跨午夜。
+- 每日定时、开机补跑和成长中心页面加载都遵守同一重试计划。仅签到接口报错时只重试签到，关闭自动执行或取消对应勾选后停止重试。弹窗显示重试时间或当天停止提示，保留手动操作。
+- 模拟时钟和站点响应验证了连续停服、提前触发、后台重启、手动恢复、需要实名、次日补跑和临近午夜的处理。隔离 Chromium 验证了弹窗提示和手动入口，未访问真实华为云账号。
+- 修改的 JS 和 CJS 文件均通过 `node --check`。`tests/huawei-grow.cjs`、`tests/popup-ui.cjs`、`tests/site-checkin.cjs`、`tests/extension-update.cjs` 和 `tests/fixed-id-path.cjs` 均通过。扩展版本升至 v1.21.1，固定公钥和权限保持不变。

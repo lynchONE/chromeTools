@@ -33,7 +33,7 @@ async function saveHuaweiData(data) {
 }
 
 async function saveHuaweiSettings(partial) {
-  const { settings } = await loadHuaweiState();
+  const { data, settings } = await loadHuaweiState();
   const merged = {
     ...settings,
     ...partial,
@@ -45,6 +45,7 @@ async function saveHuaweiSettings(partial) {
   const next = huaweiGrowCore.sanitizeSettings(merged);
   await chrome.storage.local.set({ [huaweiGrowCore.HUAWEI_SETTINGS_KEY]: next });
   await scheduleNextHuaweiAlarm(next);
+  if (data.autoRetry || !next.enabled) await reconcileHuaweiCatchup();
   return next;
 }
 
@@ -58,13 +59,23 @@ async function scheduleNextHuaweiAlarm(settings) {
   return when;
 }
 
-async function scheduleHuaweiCatchupAlarm(delayMinutes = 0.4) {
+// 漏跑和失败重试共用一个一次性闹钟。每次唤醒都以本地记录为准，不重新计算等待时长。
+async function reconcileHuaweiCatchup() {
   if (!chrome.alarms) return;
-  const existing = await chrome.alarms.get(huaweiGrowCore.HUAWEI_CATCHUP_ALARM_NAME).catch(() => null);
-  if (existing) return;
-  await chrome.alarms.create(huaweiGrowCore.HUAWEI_CATCHUP_ALARM_NAME, {
-    delayInMinutes: delayMinutes
-  }).catch(() => {});
+  const { data, settings } = await loadHuaweiState();
+  const name = huaweiGrowCore.HUAWEI_CATCHUP_ALARM_NAME;
+  const existing = await chrome.alarms.get(name).catch(() => null);
+  if (!needsHuaweiCatchup(data, settings, huaweiGrowCore.todayYmd())) {
+    if (existing) await chrome.alarms.clear(name).catch(() => {});
+    return;
+  }
+  const nextAt = data.autoRetry?.nextAt || 0;
+  if (nextAt > Date.now()) {
+    if (existing?.scheduledTime !== nextAt) await chrome.alarms.create(name, { when: nextAt }).catch(() => {});
+  } else if (!existing) {
+    // 开机错过定时或重试时点时，只补一次，先等约 24 秒让网络就绪。
+    await chrome.alarms.create(name, { delayInMinutes: 0.4 }).catch(() => {});
+  }
 }
 
 async function scheduleHuaweiFollowupAlarm(delayMinutes = 2.5) {
@@ -1890,13 +1901,22 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
   activeHuaweiRunPromise = (async () => {
     const { data: initialData, settings } = await loadHuaweiState();
     const today = huaweiGrowCore.todayYmd();
-    if (!onlyTaskTags?.length && huaweiGrowCore.summarizeDayStatus(initialData, settings, today).allDone) {
-      if (initialData.running || initialData.pendingResumeDate) {
+    const automatic = reason !== "manual";
+    const retry = initialData.autoRetry;
+    const initialSummary = huaweiGrowCore.summarizeDayStatus(initialData, settings, today);
+    const alreadyDone = !onlyTaskTags?.length && initialSummary.allDone;
+    // 每日闹钟、补跑和页面触发都可能碰到同一轮失败，发请求前统一检查。
+    const blocked = automatic && (!settings.enabled || !initialSummary.enabledCount ||
+      (retry && (!initialSummary.autoRetry?.nextAt || Date.now() < retry.nextAt)));
+    if (alreadyDone || blocked) {
+      if (alreadyDone && (initialData.running || initialData.pendingResumeDate || retry)) {
         initialData.running = false;
         initialData.runningProgress = "";
         initialData.pendingResumeDate = "";
+        initialData.autoRetry = null;
         await saveHuaweiData(initialData);
       }
+      await reconcileHuaweiCatchup();
       return {
         ok: true, skipped: true, loggedIn: initialData.loggedIn, results: [],
         data: initialData, settings, projects: huaweiGrowCore.CHECKIN_PROJECTS,
@@ -1910,6 +1930,32 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
       lastError: ""
     }, today);
     await saveHuaweiData(workingData);
+
+    const retrySignInOnly = automatic && Boolean(retry?.signInOnly);
+    let targetTags = [];
+    function finishRun({ recordAttempt = true } = {}) {
+      workingData.running = false;
+      workingData.runningProgress = "";
+      if (recordAttempt) {
+        workingData.lastRunAt = Date.now();
+        workingData.lastRunDate = today;
+      }
+    }
+
+    async function saveRunResult({ retryable = false, signInOnly = false } = {}) {
+      if (automatic) {
+        workingData.autoRetry = retryable
+          ? huaweiGrowCore.nextAutoRetry(retry, signInOnly, workingData.lastRunAt, today)
+          : null;
+      } else if (retry && !retryable && (!onlyTaskTags?.length || !workingData.loggedIn ||
+        (retry.signInOnly && onlyTaskTags.includes("daily_login")) ||
+        huaweiGrowCore.summarizeDayStatus(workingData, settings, today).allDone)) {
+        // 手动失败不消耗自动重试次数，手动解决问题后取消待执行的重试。
+        workingData.autoRetry = null;
+      }
+      await saveHuaweiData(workingData);
+      if (automatic || retry) await reconcileHuaweiCatchup();
+    }
 
     const progressByTag = new Map();
     let progressSaveChain = Promise.resolve();
@@ -1929,7 +1975,6 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
     try {
       // 1) 在同一个成长中心同站上下文中一次性完成：检查登录态 + 拉取任务 + 快速每日签到（避免重复开辅助页）
       let syncRes = null;
-      let targetTags = [];
       let earlySignInResult = null;
       const allowedSet = Array.isArray(onlyTaskTags) && onlyTaskTags.length
         ? new Set(onlyTaskTags.filter(t => huaweiGrowCore.TASK_DEF_BY_TAG[t]))
@@ -1949,8 +1994,9 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
           targetTags = huaweiGrowCore.DAILY_TASK_TAGS.filter(tag => {
             if (allowedSet) return allowedSet.has(tag);
             if (!settings.tasks[tag]) return false;
+            if (retrySignInOnly && tag !== "daily_login") return false;
             const t = currentTasks[tag];
-            return !t?.isFinish && t?.runStatus !== "done";
+            return !t?.isFinish && t?.runStatus !== "done" && t?.runStatus !== "pending_sync";
           });
 
           if (targetTags.includes("daily_login")) {
@@ -1977,14 +2023,11 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
       }, today);
 
       if (!syncRes.loggedIn) {
-        workingData.running = false;
-        workingData.runningProgress = "";
-        workingData.lastRunAt = Date.now();
-        workingData.lastRunDate = today;
+        finishRun();
         workingData.pendingResumeDate = today;
         workingData.lastSummary = "华为云账号未登录，请先登录后自动续跑。";
 
-        const shouldNotifyLogin = reason !== "manual" &&
+        const shouldNotifyLogin = automatic &&
           settings.notifyOnActionNeeded &&
           workingData.notifiedLoginDate !== today;
         if (shouldNotifyLogin) {
@@ -1996,7 +2039,7 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
           );
         }
 
-        await saveHuaweiData(workingData);
+        await saveRunResult();
         return {
           ok: true,
           loggedIn: false,
@@ -2012,13 +2055,10 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
       workingData.pendingResumeDate = "";
 
       if (!targetTags.length) {
-        workingData.running = false;
-        workingData.runningProgress = "";
-        workingData.lastRunAt = Date.now();
-        workingData.lastRunDate = today;
+        finishRun();
         const summary = huaweiGrowCore.summarizeDayStatus(workingData, settings, today);
         workingData.lastSummary = summary.hint;
-        await saveHuaweiData(workingData);
+        await saveRunResult();
         return {
           ok: true,
           loggedIn: true,
@@ -2157,10 +2197,7 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
       );
 
       const summaryInfo = huaweiGrowCore.buildRunSummary(results, workingData, settings, today);
-      workingData.running = false;
-      workingData.runningProgress = "";
-      workingData.lastRunAt = Date.now();
-      workingData.lastRunDate = today;
+      finishRun();
       workingData.lastSummary = summaryInfo.message;
       workingData.followupRemaining = hasPendingSync ? 2 : 0;
 
@@ -2176,7 +2213,9 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
       });
       workingData.history = nextHistory.slice(-14);
 
-      await saveHuaweiData(workingData);
+      const signInFailed = earlySignInResult?.status === "error" && workingData.loggedIn === true &&
+        workingData.tasks.daily_login.runStatus === "error";
+      await saveRunResult({ retryable: signInFailed, signInOnly: true });
 
       if (hasPendingSync) {
         await scheduleHuaweiFollowupAlarm(2.5);
@@ -2184,10 +2223,11 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
 
       // 6) 按偏好发送桌面通知（定时/补跑完成后通知，或有需处理项提醒）
       const hasActionNeeded = results.some(r => huaweiGrowCore.isActionNeededStatus(r.status));
-      if (reason !== "manual") {
+      if (automatic) {
         if (hasActionNeeded && settings.notifyOnActionNeeded) {
           await sendHuaweiNotification(summaryInfo.notifyKind, summaryInfo.title, summaryInfo.message);
-        } else if (!hasActionNeeded && settings.notifyOnComplete && results.length > 0) {
+        } else if (!hasActionNeeded && settings.notifyOnComplete && results.length > 0 &&
+          !(retry && signInFailed)) {
           await sendHuaweiNotification(summaryInfo.notifyKind, summaryInfo.title, summaryInfo.message);
         }
       }
@@ -2204,10 +2244,10 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
       };
     } catch (error) {
       const errorMsg = error?.message || "执行华为云每日任务失败，请稍后重试。";
-      workingData.running = false;
-      workingData.runningProgress = "";
       workingData.lastError = errorMsg;
-      await saveHuaweiData(workingData);
+      finishRun({ recordAttempt: automatic });
+      // 只有启动阶段的连接失败才补跑整轮，避免重复执行已有副作用的子任务。
+      await saveRunResult({ retryable: !targetTags.length, signInOnly: retrySignInOnly });
       return {
         ok: false,
         error: errorMsg,
@@ -2224,9 +2264,11 @@ async function runHuaweiDailyTasks({ reason = "manual", onlyTaskTags = null } = 
 /* ---------- 4. 每日定时调度、错过定时开机补跑、登录后自动续跑与通知点击 ---------- */
 
 function needsHuaweiCatchup(data, settings, today) {
-  return settings.enabled && data.lastRunDate < today &&
-    huaweiGrowCore.passedScheduledTime(settings.runTime) &&
-    !huaweiGrowCore.summarizeDayStatus(data, settings, today).allDone;
+  if (!settings.enabled || !huaweiGrowCore.passedScheduledTime(settings.runTime)) return false;
+  const summary = huaweiGrowCore.summarizeDayStatus(data, settings, today);
+  if (!summary.enabledCount || summary.allDone) return false;
+  if (data.autoRetry) return Boolean(summary.autoRetry?.nextAt);
+  return Boolean(data.lastSyncAt || data.lastRunAt) && data.lastRunDate < today;
 }
 
 async function initHuaweiGrowScheduler() {
@@ -2242,7 +2284,6 @@ async function initHuaweiGrowScheduler() {
   }
 
   const { data, settings } = await loadHuaweiState();
-  const today = huaweiGrowCore.todayYmd();
   if (!settings.enabled) return;
 
   // 1) 维护每日定时闹钟
@@ -2252,15 +2293,13 @@ async function initHuaweiGrowScheduler() {
   }
 
   // 首次安装时仅在已打开成长中心页面时静默同步，不主动弹出后台页打扰用户
-  if (!data.lastSyncAt) {
+  if (!data.lastSyncAt && !data.lastRunAt) {
     void syncGrowStatus({ silent: true, allowBackgroundTab: false });
     return;
   }
 
-  // 2) 下午开机/休眠错过定时延迟补跑（约 24 秒后等开机网络与代理稳定再执行；不再被昨日旧的未登录缓存挡掉）
-  if (needsHuaweiCatchup(data, settings, today)) {
-    await scheduleHuaweiCatchupAlarm(0.4);
-  }
+  // 2) 恢复错过定时的补跑或当天尚未到期的重试。
+  await reconcileHuaweiCatchup();
 }
 
 if (chrome.alarms?.onAlarm) {
@@ -2269,7 +2308,7 @@ if (chrome.alarms?.onAlarm) {
       loadHuaweiState().then(async ({ settings }) => {
         if (settings.enabled) {
           await runHuaweiDailyTasks({ reason: "daily-alarm" });
-          await scheduleNextHuaweiAlarm(settings);
+          await scheduleNextHuaweiAlarm((await loadHuaweiState()).settings);
         }
       }).catch(() => {});
       return;
@@ -2286,7 +2325,8 @@ if (chrome.alarms?.onAlarm) {
     }
 
     if (alarm?.name === huaweiGrowCore.HUAWEI_FOLLOWUP_ALARM_NAME) {
-      loadHuaweiState().then(async ({ data }) => {
+      loadHuaweiState().then(async ({ data, settings }) => {
+        if (!settings.enabled || !data.followupRemaining || activeHuaweiRunPromise) return;
         // 若鸿蒙 Star 任务已点 Star 但处于等待核验同步状态，回查前先在鸿蒙实践中心补发一次核验
         const starTask = data.tasks?.hm_star_case_repo;
         if (starTask?.runStatus === "pending_sync" && !starTask?.isFinish) {
@@ -2348,6 +2388,7 @@ async function handleGrowHomeTabLoaded(url, tabId) {
 
   const { data, settings } = await loadHuaweiState();
   const today = huaweiGrowCore.todayYmd();
+  if (!settings.enabled || data.autoRetry) return null;
   const hasPendingResume = data.pendingResumeDate === today;
   if (huaweiGrowCore.summarizeDayStatus(data, settings, today).allDone) return null;
   const wasLoggedOut = data.loggedIn !== true;

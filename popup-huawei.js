@@ -70,9 +70,18 @@ async function setupHuaweiGrowPanel() {
     return `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  function describeSchedule() {
+  function retryHint(retry) {
+    if (!retry || !huaweiGrowCore.passedScheduledTime(stateSettings.runTime)) return "";
+    if (!retry.nextAt) return "今日已停止自动重试";
+    if (retry.nextAt <= Date.now()) return "即将自动重试";
+    const time = new Date(retry.nextAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+    return time + " 自动重试";
+  }
+
+  function describeSchedule(retryText) {
     const parts = [];
     if (!stateSettings.enabled) parts.push("已关闭每日自动执行");
+    else if (retryText) parts.push(retryText);
     else if (nextAlarmTime) parts.push("下次 " + formatShortTime(nextAlarmTime));
     else parts.push(`每日 ${stateSettings.runTime} 自动执行`);
     if (stateData.lastRunAt) parts.push("上次 " + formatShortTime(stateData.lastRunAt));
@@ -169,7 +178,7 @@ async function setupHuaweiGrowPanel() {
     homeActionBtn.textContent = stateData.running ? "执行中…" : quickRun ? "华为云签到" : "查看任务";
   }
 
-  function renderHero(summary) {
+  function renderHero(summary, retryText) {
     if (accountDot) {
       accountDot.className = "hw-dot";
       if (stateData.running) accountDot.classList.add("is-running");
@@ -205,6 +214,7 @@ async function setupHuaweiGrowPanel() {
       } else {
         heroSub.textContent = summary.hint;
       }
+      if (!stateData.running && retryText) heroSub.textContent += " · " + retryText;
       heroSub.title = heroSub.textContent;
     }
 
@@ -399,7 +409,7 @@ async function setupHuaweiGrowPanel() {
     }
   }
 
-  function renderSettings() {
+  function renderSettings(retryText) {
     for (const field of settingsRoot.querySelectorAll("[data-hw]")) {
       const key = field.dataset.hw;
       if (field.type === "checkbox") {
@@ -411,15 +421,16 @@ async function setupHuaweiGrowPanel() {
     }
     const timeField = settingsRoot.querySelector('[data-hw="runTime"]');
     if (timeField) timeField.disabled = !stateSettings.enabled;
-    if (nextTimeEl) nextTimeEl.textContent = describeSchedule();
+    if (nextTimeEl) nextTimeEl.textContent = describeSchedule(retryText);
   }
 
   function renderAll() {
     const summary = summarizeDayStatus(stateData, stateSettings);
+    const retryText = retryHint(summary.autoRetry);
     renderProjectTabs(summary);
-    renderHero(summary);
+    renderHero(summary, retryText);
     renderTaskList(summary);
-    renderSettings();
+    renderSettings(retryText);
   }
 
   async function loadState() {
@@ -582,7 +593,7 @@ async function setupHuaweiGrowPanel() {
   }
 
   function needsAutoSync() {
-    if (stateData.running || isSyncing) return false;
+    if (stateData.running || isSyncing || stateData.autoRetry) return false;
     if (!stateData.lastSyncAt) return true;
     const age = Date.now() - stateData.lastSyncAt;
     // 未登录或尚未确认状态时缩短刷新冷却至 15 秒，登录完成后点开弹窗立即识别

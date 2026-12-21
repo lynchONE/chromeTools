@@ -121,6 +121,7 @@
 
   /* 异步子站上报后，在 12 分钟内保持“预计 5 分钟内到账”状态避免误回退为待完成 */
   const PENDING_SYNC_GRACE_MS = 12 * 60 * 1000;
+  const AUTO_RETRY_MINUTES = [15, 30, 60, 120, 240];
 
   function todayYmd(date) {
     const d = date instanceof Date ? date : new Date();
@@ -199,6 +200,18 @@
     return current.getHours() > hh || (current.getHours() === hh && current.getMinutes() >= mm);
   }
 
+  // 每次从本次失败时刻起算。保留 nextAt 为 0 的记录，避免当天再次被当作漏跑。
+  function nextAutoRetry(previous, signInOnly, nowMs, today) {
+    const failures = (previous?.failures || 0) + 1;
+    const minutes = AUTO_RETRY_MINUTES[failures - 1];
+    const nextAt = minutes ? nowMs + minutes * 60000 : 0;
+    return {
+      failures,
+      signInOnly,
+      nextAt: nextAt && todayYmd(new Date(nextAt)) === today ? nextAt : 0
+    };
+  }
+
   function createDefaultTaskState(def) {
     return {
       id: "",
@@ -241,6 +254,7 @@
       lastSyncDate: "",
       lastRunAt: 0,
       lastRunDate: "",
+      autoRetry: null,
       lastError: "",
       lastSummary: "",
       running: false,
@@ -308,6 +322,17 @@
     const rawAcct = raw.account && typeof raw.account === "object" ? raw.account : {};
     const rawToken = raw.aidevbpToken && typeof raw.aidevbpToken === "object" ? raw.aidevbpToken : {};
     const rawRecent = raw.recentCaseIds && typeof raw.recentCaseIds === "object" ? raw.recentCaseIds : {};
+    const retry = raw.autoRetry;
+    const autoRetry = raw.lastRunDate === currentDay &&
+      Number.isInteger(retry?.failures) && retry.failures > 0 &&
+      !(retry.signInOnly && tasks.daily_login.runStatus === "done")
+      ? {
+          failures: retry.failures,
+          signInOnly: Boolean(retry.signInOnly),
+          nextAt: retry.failures <= AUTO_RETRY_MINUTES.length && Number.isFinite(retry.nextAt) &&
+            todayYmd(new Date(retry.nextAt)) === currentDay ? retry.nextAt : 0
+        }
+      : null;
 
     return {
       ...base,
@@ -324,6 +349,7 @@
       lastSyncDate: typeof raw.lastSyncDate === "string" ? raw.lastSyncDate : "",
       lastRunAt: Number.isFinite(Number(raw.lastRunAt)) ? Number(raw.lastRunAt) : 0,
       lastRunDate: typeof raw.lastRunDate === "string" ? raw.lastRunDate : "",
+      autoRetry,
       lastError: typeof raw.lastError === "string" ? raw.lastError : "",
       lastSummary: typeof raw.lastSummary === "string" ? raw.lastSummary : "",
       running: Boolean(raw.running),
@@ -735,6 +761,9 @@
     const effectiveDoneCount = confirmedCount + pendingSyncCount;
     const enabledCount = enabledDefs.length;
     const allDone = enabledCount > 0 && effectiveDoneCount >= enabledCount;
+    // 暂停自动执行或取消勾选签到时，不展示或调度已暂停的重试，保留当天的原始记录。
+    const autoRetry = safeSettings.enabled && enabledCount > 0 && !allDone &&
+      (!safeData.autoRetry?.signInOnly || safeSettings.tasks.daily_login) ? safeData.autoRetry : null;
 
     let tone = "idle";
     let badge = "";
@@ -794,6 +823,7 @@
       pendingPoints,
       targetPoints,
       allDone,
+      autoRetry,
       actionNeededItems,
       errorItems,
       tone,
@@ -899,6 +929,7 @@
     computeNextRunTimestamp,
     computeJitteredRunTimestamp,
     passedScheduledTime,
+    nextAutoRetry,
     createDefaultTaskState,
     defaultData,
     normalizeData,
