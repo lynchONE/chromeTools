@@ -22,11 +22,51 @@ globalThis.coinWatch = (() => {
       getComputedStyle(el).pointerEvents !== "none";
   }
 
-  function started() {
-    if (Array.from(document.querySelectorAll('input:not([type=hidden]):not([type=button]),select,textarea,iframe,[role=dialog],dialog[open],[contenteditable=true]')).some(visible)) return true;
+  // 邮储在产品列表之前显示本期提示。正文里的「您预约成功」是条件说明。
+  // 只认可核对过的入口、两个按钮和同一弹窗内的本期文字，不能泛匹配「同意」。
+  function postalNotice() {
+    if (!postal || !coinReservation.isEntryPage(location.href)) return null;
+    const yes = document.getElementById("yesBtn");
+    const no = document.getElementById("noBtn");
+    if (!yes || !no || text(yes) !== "同意并继续" || text(no) !== "不同意退出" ||
+        document.querySelectorAll("#yesBtn,#noBtn").length !== 2) return null;
+    for (let box = yes.parentElement; box; box = box.parentElement) {
+      if (!box.contains(no)) continue;
+      const info = text(box);
+      if (info.includes("温馨提示") &&
+          info.includes("第二代居民身份证预约兑换2027年贺岁普通纪念币和纪念钞") &&
+          info.includes("预约设备的系统时间校准为北京时间") && info.includes("中国人民银行核查") &&
+          !/授权扣款|确认支付|同意支付|开通服务|个人信息授权|隐私政策|验证码|确认预约|提交预约/.test(info)) {
+        return { yes, no, box };
+      }
+      if (box === document.body || box.matches('[role=dialog],dialog')) break;
+    }
+    return null;
+  }
+
+  const loadingFrame = '.loading-mask > iframe[src="https://static-pbank.psbc.com/perbank/css/loadding.html"]';
+  function postalLoading() {
+    return postal && Array.from(document.querySelectorAll(loadingFrame)).some(visible);
+  }
+
+  function started(notice = postalNotice()) {
+    const inputs = 'input:not([type=hidden]):not([type=button]),select,textarea,iframe,[role=dialog],dialog[open],[contenteditable=true]';
+    if (Array.from(document.querySelectorAll(inputs)).some(el => {
+      // 邮储用空白 iframe 盖住底层控件，另有固定的加载动画。其他可见框架仍然停刷。
+      if (postal && el.tagName === "IFRAME" && coinReservation.isEntryPage(location.href)) {
+        if (el.matches(loadingFrame)) return false;
+        if (el.matches("#zhezhaoDiv > iframe:not([src]):not([srcdoc])") &&
+            el.contentDocument?.URL === "about:blank" && !el.contentDocument.body?.childElementCount &&
+            !el.contentDocument.body?.textContent.trim()) return false;
+      }
+      if (notice && (el === notice.yes || el === notice.no ||
+          (el.matches('[role=dialog],dialog') && el.contains(notice.yes) && el.contains(notice.no)))) return false;
+      return visible(el);
+    })) return true;
     let page = text(document.body);
     // 邮储入口始终展示三个步骤，最后一个步骤的标题不是办理结果。
     if (postal) page = page.replace(/预约入口.{0,6}信息录入.{0,6}预约成功/, "");
+    if (notice) page = page.replace(/如您的预约通过核查[，,]则您预约成功/g, "");
     return /排队|前方还有|等待中|请稍候|请勿刷新|请完成验证|安全验证|输入验证码|预约须知|预约信息填写|确认预约|提交预约|已受理|预约成功/.test(page);
   }
 
@@ -152,10 +192,12 @@ globalThis.coinWatch = (() => {
 
   async function attach(signal, controls, request, optionsReady, profileId) {
     const report = (action, kind, ambiguous) => chrome.runtime.sendMessage({ type: "quiet-play:coin-watch", action, profileId, kind, ambiguous,
+      postalWaiting: action === "register" && postal && Boolean(postalNotice() || postalEntry("币").button || postalEntry("钞").button),
       reloaded: performance.getEntriesByType("navigation")[0]?.type === "reload" }).catch(() => null);
     const original = location.href;
     let frozen = started();
     let manualCode = false;
+    let handledNotice = false;
     let state;
     let timer, dueAt = Infinity, busy = false, rerun = false;
     const events = { capture: true, signal };
@@ -174,6 +216,10 @@ globalThis.coinWatch = (() => {
     }
     function interaction(event) {
       if (coinPanel.owns(event)) return;
+      if (postal && event.type === "click" && postalNotice()?.yes.contains(event.target)) {
+        handledNotice = true;
+        return;
+      }
       const button = event.target.closest?.(buttons);
       if (button && sendCode.test(text(button)) && event.isTrusted) {
         manualCode = true;
@@ -183,15 +229,25 @@ globalThis.coinWatch = (() => {
       else if (button || event.type !== "click" || started()) freeze();
     }
     for (const type of ["input", "change", "submit", "click"]) document.addEventListener(type, interaction, events);
-    for (const type of ["hashchange", "popstate", "pagehide"]) window.addEventListener(type, freeze, events);
+    for (const type of ["hashchange", "popstate"]) window.addEventListener(type, freeze, events);
+    function onPostalList() {
+      return postal && original === location.href && !frozen && !started() &&
+        (postalNotice() || postalEntry("币").button || postalEntry("钞").button);
+    }
+    function leave() {
+      if (!onPostalList()) freeze();
+    }
+    window.addEventListener("pagehide", leave, events);
     function navigate(event) {
       // 银行路由初始化有时只替换当前地址的历史状态，未离开产品列表。
       if (event.destination.sameDocument && event.navigationType === "replace" && event.destination.url === original) return;
+      if (event.navigationType === "reload" && event.destination.url === original && onPostalList()) return;
       freeze();
     }
     window.navigation?.addEventListener("navigate", navigate, events);
     document.addEventListener("pointerdown", e => {
       if (coinPanel.owns(e)) return;
+      if (postal && postalNotice()?.yes.contains(e.target)) return;
       if (e.target.closest?.(buttons + ",input,select,textarea")) manualEntry(e.target);
     }, events);
     state = await report("register");
@@ -240,6 +296,20 @@ globalThis.coinWatch = (() => {
       busy = true;
       try {
         if (frozen) return now < state.at ? undefined : await sms();
+        if (postalLoading()) return later(250);
+        const notice = postalNotice();
+        if (notice) {
+          if (handledNotice) return;
+          if (!enabled(notice.yes) || !visible(notice.no)) return later(300);
+          const ticket = await report("notice");
+          if (signal.aborted || frozen || !ticket || handledNotice) return;
+          const current = postalNotice();
+          if (current?.yes !== notice.yes || started(current) || postalLoading() || !enabled(current.yes) || !visible(current.no)) return;
+          handledNotice = true;
+          current.yes.click();
+          later(100);
+          return;
+        }
         const found = findProduct(state, now);
         if (found.ambiguous) return freeze("", true);
         if (found.button) {
@@ -261,9 +331,9 @@ globalThis.coinWatch = (() => {
         if (!ticket) return freeze();
         state = ticket;
         // 闹钟、按钮状态和后台回复可能交错。最后一次同步检查必须紧邻刷新。
-        if (coinPanel.interacting() || !findProduct(state).waiting) return later(0);
+        if (coinPanel.interacting() || postalLoading() || postalNotice() || !findProduct(state).waiting) return later(0);
         // 唯一允许刷新的位置。原文档离开时不把这一次已授权刷新当作用户跳转。
-        window.removeEventListener("pagehide", freeze, true);
+        window.removeEventListener("pagehide", leave, true);
         window.navigation?.removeEventListener("navigate", navigate, true);
         frozen = true;
         location.reload();
@@ -298,6 +368,7 @@ globalThis.coinWatch = (() => {
   }
   function inspect(kind = "", plan) {
     if (started() || (kind && !Object.hasOwn(products, kind))) return "";
+    if (postalNotice()) return "notice";
     const result = plan ? findProduct(plan) : kind ? entry(kind) : findProduct({ at: 0, noteAt: 0 });
     return result.ambiguous ? "multiple" : result.waiting ? "waiting" : result.button ? "ready" : "";
   }

@@ -100,6 +100,7 @@ globalThis.coinPanel = (() => {
       locked ? "已停刷 · 请核对资料，手动验证并提交" :
       over ? "定时已结束 · 请手动继续" :
       plan?.paused ? "已暂停刷新和自动进入" :
+      detected === "notice" ? (plan ? "正在处理邮储本期入口提示，若未关闭请手动确认" : "启动刷新或定时后，自动点击本期「同意并继续」") :
       !detected ? "未识别所选品种的等待页，暂不刷新" :
       !plan ? "已启用填表 · 可开启连续刷新" :
       root.activeElement === get("seconds") && get("seconds").valueAsNumber !== data.seconds ? "正在调整间隔 · 按回车或点应用生效" :

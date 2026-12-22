@@ -35,6 +35,11 @@ const fixtures = {
 const form = '<form><label>姓名<input id="name"></label><label>身份证号<input id="idCard"></label>' +
   '<label>手机号<input id="phone"></label><input placeholder="短信验证码" id="otp">' +
   '<button type="button" id="sms">获取短信验证码</button><button type="submit">提交预约</button></form>';
+const welcome = '<div id="zhezhaoDiv"><iframe style="position:absolute;z-index:-1"></iframe></div>' +
+  '<section class="pop-box_top" role="dialog"><h3>温馨提示</h3><ul><li>请务必使用有效期内的第二代居民身份证预约兑换' +
+  '2027年贺岁普通纪念币和纪念钞，并提前将预约设备的系统时间校准为北京时间。需经中国人民银行核查。' +
+  '如您的预约通过核查，则您预约成功。</li></ul><button class="pop-search1" id="yesBtn">同意并继续</button>' +
+  '<button class="pop-search1" id="noBtn">不同意退出</button></section>';
 
 async function run() {
   const root = path.resolve(__dirname, "..");
@@ -214,8 +219,48 @@ async function run() {
     assert.equal(noteOnly.loads(), 1);
     assert.equal(both.loads(), 1);
     assert.equal(generic.loads(), afterEntry, "进入预约后不再刷新");
+    const list = fixtures[postal];
+    fixtures[postal] = '<main><div class="loading-mask"><iframe src="https://static-pbank.psbc.com/perbank/css/loadding.html"></iframe></div></main>' +
+      '<script>setTimeout(()=>{document.querySelector("main").innerHTML=' +
+      JSON.stringify(welcome) + ';document.getElementById("yesBtn").onclick=()=>{document.querySelector("main").innerHTML=' +
+      JSON.stringify(list) + ';};},100)</script>';
+    const ps = await open(postal, "", 5100, false, 1);
+    await ps.page.locator('[id="201949_coinOrder"]').waitFor();
+    assert.deepEqual(await ps.log(), ["yesBtn"]);
+    assert.equal((await ps.plan()).locked, false, "温馨提示及其同意按钮不应导致停刷");
+    await ps.page.reload();
+    await ps.page.locator('[id="201949_coinOrder"]').waitFor();
+    assert.deepEqual(await ps.log(), ["yesBtn"], "手动刷新同址等待页后应继续");
+    await waitForPlan(ps.id, plan => plan.entered);
+    await ps.page.waitForTimeout(150);
+    assert.deepEqual(await ps.log(), ["yesBtn", "201949_coinOrder"]);
+    const booked = ps.loads();
+    assert.ok(booked >= 4, "邮储自动刷新时应逐页处理提示");
+    await ps.page.waitForTimeout(1200);
+    assert.equal(ps.loads(), booked);
+    await ps.page.reload();
+    await ps.page.locator("#yesBtn").waitFor();
+    await ps.page.waitForTimeout(250);
+    assert.deepEqual(await ps.log(), [], "已进入预约的页面不允许恢复点击");
+    fixtures[postal] = welcome.replace("2027年", "2026年");
+    const wrong = await open(postal, "", 60000, false, 1);
+    await waitForPlan(wrong.id, plan => plan.locked);
+    assert.deepEqual(await wrong.log(), [], "其他期次同名按钮不能自动同意");
+    fixtures[postal] = welcome + form;
+    const unsafe = await open(postal, "", 60000, false, 1);
+    await waitForPlan(unsafe.id, plan => plan.locked);
+    assert.deepEqual(await unsafe.log(), [], "已显示录入表单不能点击提示");
+    fixtures[postal] = welcome + '<iframe srcdoc="<p>安全验证</p>"></iframe>';
+    const verification = await open(postal, "", 60000, false, 1);
+    await waitForPlan(verification.id, plan => plan.locked);
+    assert.deepEqual(await verification.log(), [], "非邮储空白遮罩的验证框仍须停刷");
+    fixtures[postal] = welcome;
+    const ordinary = await context.newPage();
+    await ordinary.goto(entryUrl(postal));
+    await ordinary.waitForTimeout(350);
+    assert.deepEqual(await ordinary.evaluate(() => window.log), [], "未授权的标签页不自动同意");
     assert.deepEqual(errors, []);
-    console.log("四行多页计时、分品种进入、等待页刷新、进入停刷、短信去重和单页停止测试通过");
+    console.log("四行计时、邮储入口提示与重复刷新、进入停刷、短信去重和单页停止测试通过");
   } finally {
     await context.close();
   }

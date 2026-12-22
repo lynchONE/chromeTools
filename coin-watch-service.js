@@ -157,6 +157,7 @@
     if (!plan || !sender.documentId || message.profileId !== grant.profileId) return null;
     const now = Date.now();
     const doc = sender.documentId;
+    const postal = grant.bank === "中国邮政储蓄银行" && api.isEntryPage(sender.url);
     const action = message.action;
     if (!plan.kind && !plan.resolved && ["enter", "lock"].includes(action) &&
         ["币", "钞"].includes(message.kind) && plan.doc === doc) {
@@ -168,9 +169,11 @@
     const smsKey = [grant.profileId, grant.bank, grant.preferences.issue, selected || "通用"].join("/");
     if (action === "register") {
       if (plan.doc && plan.doc !== doc) {
-        const expected = message.reloaded && plan.ticketUntil >= now && plan.entry === sender.url;
+        const expected = message.reloaded && plan.entry === sender.url &&
+          (plan.ticketUntil >= now || (postal && plan.postalWaiting));
         if (!expected) plan.locked = true;
       }
+      if (postal && message.postalWaiting) plan.postalWaiting = true;
       plan.doc = doc;
       plan.ticketUntil = 0;
       plan.entry = sender.url;
@@ -183,7 +186,10 @@
       } else {
         if (plan.paused || (!plan.manual && now > plan.endAt)) return null;
         const onEntry = !plan.locked && plan.entry === sender.url && api.isEntryPage(sender.url);
-        if (action === "sms") {
+        if (onEntry && postal && action === "notice" && plan.noticeDoc !== doc) {
+          plan.noticeDoc = doc;
+          plan.postalWaiting = true;
+        } else if (action === "sms") {
           if (now < at || !plan.sms || !plan.locked || record.sent[smsKey]) return null;
           record.sent[smsKey] = true;
         } else if (onEntry && !plan.manual && selected && now >= at && action === "enter") {
