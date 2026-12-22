@@ -83,7 +83,7 @@
       <div class="sidebar-foot">
         <button id="sidebar-update-btn" type="button" class="sidebar-update" title="检查扩展版本更新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.21.1</span>
+          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.21.2</span>
           <span id="sidebar-update-dot" class="nav-dot" hidden></span>
         </button>
         <button type="button" class="appearance-toggle sidebar-appearance" data-appearance-toggle></button>
@@ -452,10 +452,10 @@
                   <b id="hw-account-title" class="hw-account-title">华为云成长中心</b>
                   <span id="hw-points-pill" class="hw-points-pill" hidden>0 积分</span>
                 </div>
-                <p id="hw-hero-sub" role="status" class="hw-hero-sub">正在读取今日任务状态…</p>
+                <p id="hw-hero-sub" role="status" class="hw-hero-sub">正在读取今日签到状态…</p>
               </div>
               <div class="hw-hero-actions">
-                <button id="hw-run-now" type="button" class="addr-quick-cta is-primary">一键签到</button>
+                <button id="hw-run-now" type="button" class="addr-quick-cta is-primary">立即签到</button>
                 <button id="hw-open-grow" type="button" class="link-btn">打开原站 ↗</button>
               </div>
             </div>
@@ -466,11 +466,23 @@
             </div>
 
             <div class="pane-head">
-              <h2>每日任务 <span id="hw-today-count" class="count-tag">0/5</span></h2>
-              <span class="pane-sub">勾选后可批量执行</span>
+              <h2>每日任务 <span id="hw-today-count" class="count-tag">0/1</span></h2>
               <button type="button" id="hw-sync-now" class="link-btn">刷新状态</button>
             </div>
-            <div id="hw-task-list" class="card hw-task-list" role="list"></div>
+            <div id="hw-task-list" class="card site-task">
+              <details data-tag="daily_login">
+                <summary class="hw-task-top">
+                  <b class="hw-task-name">每日签到</b>
+                  <span class="hw-pts-tag"></span>
+                  <span class="hw-state-pill"></span>
+                </summary>
+                <dl class="hw-task-detail">
+                  <dt>说明</dt><dd>每天在成长中心签到一次，领取签到积分。</dd>
+                  <dt>时间</dt><dd id="hw-sign-time"></dd>
+                  <dt>结果</dt><dd id="hw-sign-result"></dd>
+                </dl>
+              </details>
+            </div>
 
             <div class="pane-head">
               <h2>定时自动签到</h2>
@@ -479,8 +491,8 @@
             <div class="card form-card" id="hw-settings">
               <label class="setting">
                 <span class="setting-copy">
-                  <span class="setting-name">每日自动执行已勾选项目</span>
-                  <span class="setting-desc" id="hw-next-time">每日定时在后台静默完成签到，错过开机将自动补跑</span>
+                  <span class="setting-name">每日自动签到</span>
+                  <span class="setting-desc" id="hw-next-time">错过设定时间后，启动浏览器会自动补签。</span>
                 </span>
                 <input type="checkbox" role="switch" data-hw="enabled" disabled>
               </label>
@@ -491,10 +503,10 @@
               <div class="form-row form-switches">
                 <label class="mini-switch"><span>完成通知</span><input type="checkbox" role="switch" data-hw="notifyOnComplete" disabled></label>
                 <label class="mini-switch"><span>需处理提醒</span><input type="checkbox" role="switch" data-hw="notifyOnActionNeeded" disabled></label>
-                <label class="mini-switch" title="登录过期时点击通知扫码登录，回到成长中心自动跑完今日 5 项任务"><span>登录后自动续跑</span><input type="checkbox" role="switch" data-hw="autoResumeAfterLogin" disabled></label>
+                <label class="mini-switch" title="登录过期时，重新登录并回到成长中心即可自动补签"><span>登录后自动续跑</span><input type="checkbox" role="switch" data-hw="autoResumeAfterLogin" disabled></label>
               </div>
             </div>
-            <p id="hw-status" class="pane-tip">错过设定时间下午开机或唤醒会自动补跑；登录过期时点通知扫码（约 3 秒），回到成长中心后将自动接管跑完今日 5 项任务。</p>
+            <p id="hw-status" class="pane-tip">错过定时会自动补签。登录过期时，点击提醒重新登录，回到成长中心后可继续签到。</p>
           </div>
 
           <div id="checkin-site-panel" role="tabpanel" class="checkin-panel" hidden>
@@ -617,7 +629,7 @@
           <div class="pane-head"><h2>版本与热更新</h2></div>
           <div class="card upd-setting-card">
             <div class="upd-setting-info">
-              <strong id="purify-update-ver">v1.21.1</strong>
+              <strong id="purify-update-ver">v1.21.2</strong>
               <span id="purify-update-hint">可点击检查 GitHub 最新版本</span>
             </div>
             <button id="purify-open-update" type="button" class="hw-mini-btn">检查更新</button>

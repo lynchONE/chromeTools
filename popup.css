@@ -1469,11 +1469,7 @@ summary.hw-task-top:hover .hw-task-name { color: var(--accent-strong); }
   border-radius: 8px;
 }
 .hw-task-detail dd { margin: 0; color: var(--ink-secondary); }
-.hw-task-item:has(details[open]) { align-items: flex-start; }
-.hw-task-item:has(details[open]) .hw-task-check { min-height: 20px; }
-.hw-task-main details[open] + .hw-task-sub { display: none; }
-.hw-task-check { min-height: 30px; min-width: 21px; }
-.hw-task-sub, .hw-hero-sub { overflow-wrap: anywhere; }
+.hw-hero-sub { overflow-wrap: anywhere; }
 .launch-btn .launch-copy small { white-space: normal; overflow-wrap: anywhere; }
 .quick-bar-stack .address-quick-bar { padding: 0 8px 0 11px; gap: 3px; }
 .quick-bar-stack .quick-main { gap: 7px; }
@@ -1584,62 +1580,6 @@ summary.hw-task-top:hover .hw-task-name { color: var(--accent-strong); }
   line-height: 1.4;
 }
 
-.hw-task-list {
-  padding: 2px 4px;
-  display: flex;
-  flex-direction: column;
-}
-
-.hw-task-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7.5px 8px;
-  border-radius: 7px;
-  position: relative;
-  transition: background-color 0.14s ease, opacity 0.14s ease;
-}
-
-.hw-task-item + .hw-task-item::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 8px;
-  right: 8px;
-  height: 1px;
-  background: var(--line);
-}
-
-.hw-task-item:hover {
-  background: var(--surface-subtle);
-}
-
-.hw-task-item.is-muted .hw-task-name { color: var(--muted); }
-
-.hw-task-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  cursor: pointer;
-}
-
-.hw-task-check input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.hw-task-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .hw-task-top {
   display: flex;
   align-items: center;
@@ -1668,23 +1608,6 @@ summary.hw-task-top:hover .hw-task-name { color: var(--accent-strong); }
   border: 1px solid var(--warm-border);
 }
 
-.hw-task-sub {
-  font-size: 11.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: normal;
-}
-
-.hw-task-sub.is-ok { color: var(--success); }
-.hw-task-sub.is-info { color: var(--accent-strong); }
-.hw-task-sub.is-warm { color: var(--warm); }
-.hw-task-sub.is-error { color: var(--danger); }
-
-.hw-task-action {
-  flex: none;
-}
-
 .hw-state-pill {
   display: inline-flex;
   align-items: center;
@@ -1701,8 +1624,7 @@ summary.hw-task-top:hover .hw-task-name { color: var(--accent-strong); }
   border: 1px solid var(--success-border);
 }
 
-.hw-state-pill.is-info,
-.hw-state-pill.is-running {
+.hw-state-pill.is-info {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);

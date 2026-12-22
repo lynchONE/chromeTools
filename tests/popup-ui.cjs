@@ -161,7 +161,17 @@ async function main() {
     await click(".tiles #home-huawei-bar");
     const projects = page.locator("#checkin-project-tabs [role=tab]");
     assert.equal(await projects.count(), 3);
-    assert.equal(await page.locator("#hw-task-list details").count(), 5);
+    assert.equal(await page.locator("#hw-task-list details").count(), 1);
+    assert.equal(await page.innerText("#hw-today-count"), "0/1");
+    assert.equal(await page.innerText("#hw-task-list .hw-task-name"), "每日签到");
+    assert.equal(await page.locator("#hw-task-list input").count(), 0);
+    assert.doesNotMatch(await page.innerText("#checkin-huawei-panel"), /批量|勾选|5 项|到账中|鸿蒙|DevSpace/);
+    await worker.evaluate(() => chrome.storage.local.set({
+      [huaweiGrowCore.HUAWEI_SETTINGS_KEY]: { enabled: true, tasks: { daily_login: false, hm_daily_case_view: true } }
+    }));
+    await page.locator("#hw-next-time").filter({ hasText: "已关闭每日自动签到" }).waitFor();
+    assert.equal(await page.locator('[data-hw="enabled"]').isChecked(), false);
+    assert.equal(await page.locator("#hw-run-now").isEnabled(), true);
     await worker.evaluate(() => chrome.storage.local.set({
       [huaweiGrowCore.HUAWEI_SETTINGS_KEY]: { enabled: true, runTime: "00:00" },
       [huaweiGrowCore.HUAWEI_DATA_KEY]: {
@@ -182,7 +192,7 @@ async function main() {
     });
     await page.locator("#hw-hero-sub").filter({ hasText: "今日已停止自动重试" }).waitFor();
     await click('[data-tag="daily_login"] summary');
-    await page.locator('[data-tag="daily_login"] details[open]').waitFor();
+    await page.locator('details[data-tag="daily_login"][open]').waitFor();
     await worker.evaluate(() => {
       const at = Date.now();
       const day = huaweiGrowCore.todayYmd();
@@ -194,8 +204,11 @@ async function main() {
         }
       });
     });
-    await projects.first().filter({ hasText: "1/5" }).waitFor();
-    await page.locator('[data-tag="daily_login"] details[open]').waitFor();
+    await projects.first().filter({ hasText: "1/1" }).waitFor();
+    assert.equal(await page.innerText("#hw-today-count"), "1/1");
+    assert.equal(await page.innerText("#checkin-project-count"), "今日完成 2/3 个项目");
+    assert.equal(await page.innerText("#hw-run-now"), "重新检查");
+    await page.locator('details[data-tag="daily_login"][open]').waitFor();
     assert.match(await page.locator('[data-tag="daily_login"] .hw-task-detail').innerText(), /任务完成/);
     await projects.first().press("ArrowRight");
     assert.match(await page.locator("#checkin-site-title").innerText(), /WorkBuddy/);
