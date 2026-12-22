@@ -1,5 +1,6 @@
 importScripts("sites.js", "ad-rules.js", "request-signals.js", "subtitle-data.js", "subtitle-service.js", "coin-doc-extract.js", "coin-parser.js", "coin-service.js", "address-service.js", "huawei-grow-core.js", "huawei-grow-service.js");
 importScripts("site-checkin-core.js", "site-checkin-service.js");
+importScripts("coin-reservation.js");
 importScripts("github-repos-core.js");
 importScripts("update-core.js", "update-service.js");
 importScripts("latency-core.js", "latency-service.js");
@@ -77,6 +78,10 @@ function setAds(site, enabled) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type === "quiet-play:coin-prefill") {
+    coinReservation.requestedFields(sender, message.fields).then(respond, () => respond(null));
+    return true;
+  }
   if (message?.type === "quiet-play:github-repos-review") {
     openGithubRepoReview(message, sender)
       .then(() => respond({ ok: true }), () => respond({ ok: false }));

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "原页播放 · 拦截弹窗",
-  "version": "1.21.2",
+  "version": "1.22.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqq2SmVkF8p/5bVJ0SCdisaxobRKG0+UoyD4Eq0iRZQAwSDLS8vJ34ZxG8MdKUS8vbsktyygoHyeoeNoPiLk3pwa13SExgIM+QZr27YLNv4jmbYac5T5o99FlhX698a7YFZ1loRDyDAXO6B6qD5AeU/T5xXqilQVJkcowtnEwPXzOh+x6SCEQbh0xrw6wbUf87n1Sncecv1SanL6CQpREhuhHWED4E3ReTmRA9F9I1BPhaglHf+65B81IUee0VZinDeBBy9L3y0cTeyDWMenQQBUgzTeckdNZPsaikNvHGIbwqH1CweZEoQX71tzBhOcBoHYFMHwnrVQJyIFgExEwwQIDAQAB",
   "description": "拦截弹窗与广告、加载中文字幕，支持视频小窗、小说漫画连读、论坛列表预览图、Markdown 阅读、纪念币预约日历、地址补齐、独角鲸云延迟榜、每日自动签到、主流网站 Token 提取及插件一键热更新。",
   "permissions": ["activeTab", "storage", "declarativeNetRequest", "alarms", "notifications", "nativeMessaging"],
@@ -81,6 +81,21 @@
       "js": ["address-core.js", "address-autofill.js"],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://static.jnb.icbc.com.cn/ICBC/ICBCCOIN/*",
+        "https://jnb.icbc.com.cn/ICBCCOINWEBPC/*",
+        "https://coin.abchina.com.cn/",
+        "https://coin.abchina.com.cn/static/*",
+        "https://eapply.abchina.com.cn/coin/*",
+        "https://eapply.abchina.com/coin/*",
+        "https://apply.95559.com.cn/personbank/commemorativeOrderCoins/*",
+        "https://pbank.psbc.com/perbank/commemorativeCoinMake.gate*",
+        "https://pbank.psbc.com/perbank/index.html?ZmFxVGFnPXBvc3RDb2lu*"
+      ],
+      "js": ["coin-reservation.js", "coin-autofill.js"],
+      "run_at": "document_idle"
     },
     {
       "matches": ["https://grow.developer.huaweicloud.com/*"],

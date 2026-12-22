@@ -62,7 +62,7 @@ async function loadCoinState() {
     ? {
         ...defaultCoinData(),
         ...rawData,
-        items: Array.isArray(rawData.items) ? rawData.items : [],
+        items: Array.isArray(rawData.items) ? rawData.items.map(coinParser.withBankSchedule) : [],
         parsedUrls: rawData.parsedUrls && typeof rawData.parsedUrls === "object" ? rawData.parsedUrls : {},
         unreadIds: Array.isArray(rawData.unreadIds) ? rawData.unreadIds : [],
         notifiedKeys: Array.isArray(rawData.notifiedKeys) ? rawData.notifiedKeys.slice(-200) : []
@@ -309,7 +309,7 @@ async function checkCoins({ force = false, reason = "scheduled" } = {}) {
         byId.set(item.id, chooseRicherCoinItem(byId.get(item.id), item));
       }
 
-      const items = sortCoinItems([...byId.values()]);
+      const items = sortCoinItems([...byId.values()].map(coinParser.withBankSchedule));
       if (!items.length) {
         throw new Error("公告解析结果为空，请检查网络连接后重试。");
       }
@@ -365,7 +365,7 @@ async function checkCoins({ force = false, reason = "scheduled" } = {}) {
             await sendCoinNotification(
               `${COIN_NOTIFY_PREFIX}coin:${item.id}`,
               title,
-              `${item.name}（${item.reserveStart} 至 ${item.reserveEnd || item.reserveStart}）${bankHint}`
+              `${item.name}（${item.reserveStart} 至 ${item.reserveEnd || item.reserveStart}）${bankHint}${item.reserveTimeNote ? " · " + item.reserveTimeNote : ""}`
             );
           }
         }

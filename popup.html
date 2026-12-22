@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="popup.css">
   <script src="sites.js" defer></script>
   <script src="coin-parser.js" defer></script>
+  <script src="coin-reservation.js" defer></script>
   <script src="subtitle-data.js" defer></script>
   <script src="latency-core.js" defer></script>
   <script src="address-core.js" defer></script>
@@ -83,7 +84,7 @@
       <div class="sidebar-foot">
         <button id="sidebar-update-btn" type="button" class="sidebar-update" title="检查扩展版本更新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.21.2</span>
+          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.22.0</span>
           <span id="sidebar-update-dot" class="nav-dot" hidden></span>
         </button>
         <button type="button" class="appearance-toggle sidebar-appearance" data-appearance-toggle></button>
@@ -360,6 +361,11 @@
           </div>
 
           <div class="pane-head">
+            <h2>银行网页预约</h2>
+            <button type="button" class="link-btn" id="coin-open-reservation">预约填表 ↗</button>
+            <button type="button" class="addr-quick-cta is-primary" id="coin-fill-current" hidden>填入当前页</button>
+          </div>
+          <div class="pane-head">
             <h2>定时检查</h2>
             <button type="button" id="coin-check-now" class="link-btn">立即检查</button>
           </div>
@@ -629,7 +635,7 @@
           <div class="pane-head"><h2>版本与热更新</h2></div>
           <div class="card upd-setting-card">
             <div class="upd-setting-info">
-              <strong id="purify-update-ver">v1.21.2</strong>
+              <strong id="purify-update-ver">v1.22.0</strong>
               <span id="purify-update-hint">可点击检查 GitHub 最新版本</span>
             </div>
             <button id="purify-open-update" type="button" class="hw-mini-btn">检查更新</button>

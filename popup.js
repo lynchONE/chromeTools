@@ -376,10 +376,18 @@ async function setupCoinCalendarEntry() {
     .sort((a, b) => a.issueDate.localeCompare(b.issueDate))[0];
 
   if (activeReserve) {
-    renderCoinStatus({
-      badge: "预约中",
-      hint: `${activeReserve.shortName} · ${activeReserve.reserveStart.slice(5)} 至 ${(activeReserve.reserveEnd || activeReserve.reserveStart).slice(5)}`
+    const isNewYear = activeReserve.id === coinParser.newYear2027.id;
+    const refresh = () => renderCoinStatus({
+      badge: coinParser.reservationBadge(activeReserve),
+      hint: isNewYear ? "2027年贺岁币 22:00 · 纪念钞 22:30 · 12 月 23 日截止"
+        : `${activeReserve.shortName} · ${activeReserve.reserveStart.slice(5)} 至 ${(activeReserve.reserveEnd || activeReserve.reserveStart).slice(5)}`
     });
+    refresh();
+    if (isNewYear) {
+      for (const at of [coinParser.newYear2027.coinAt, coinParser.newYear2027.noteAt]) {
+        if (at > Date.now()) setTimeout(refresh, at - Date.now() + 50);
+      }
+    }
   } else if (unread.length > 0) {
     renderCoinStatus({ badge: `${unread.length} 条新公告`, tone: "is-alert", hint: "检测到央行新纪念币发行公告 · 点击查看日历" });
   } else if (soonReserve) {
@@ -407,6 +415,41 @@ async function setupCoinCalendarEntry() {
   }
 }
 
+function setupCoinReservation(tab) {
+  document.querySelector("#coin-open-reservation").addEventListener("click", async () => {
+    try {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("coin-calendar.html#reservation") });
+      window.close();
+    } catch {
+      showToolStatus("预约填表页打开失败，请重试。", { tone: "error" });
+    }
+  });
+  const bank = coinReservation.bankForUrl(tab?.url);
+  if (!bank) return;
+  const fill = document.querySelector("#coin-fill-current");
+  fill.hidden = false;
+  fill.title = "将暂存资料填入" + bank + "当前预约页";
+  fill.addEventListener("click", async () => {
+    fill.disabled = true;
+    try {
+      const record = await coinReservation.read();
+      if (!record?.profile) {
+        showToolStatus("请先在「预约填表」中暂存本人资料。");
+        return;
+      }
+      await coinReservation.save(record.profile, bank, tab.id);
+      const result = await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:coin-fill-start" }, { frameId: 0 });
+      if (!result) throw new Error();
+      showToolStatus(result.count ? `已填入 ${result.count} 项，请核对后手动提交。`
+        : "暂无可填空项，表单显示后会再检查。");
+    } catch {
+      showToolStatus("无法连接预约表单，请刷新银行页面后重试。", { tone: "error" });
+    } finally {
+      fill.disabled = false;
+    }
+  });
+}
+
 async function showSite() {
   setupTabs();
   setupStatusChips();
@@ -418,6 +461,7 @@ async function showSite() {
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   activeTabId = tab?.id;
+  setupCoinReservation(tab);
   void setupBookshelf(tab);
   void setupCoinCalendarEntry();
 

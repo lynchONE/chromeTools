@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="coin-calendar.css">
   <script src="coin-parser.js" defer></script>
+  <script src="coin-reservation.js" defer></script>
+  <script src="coin-reservation-dialog.js" defer></script>
   <script src="coin-calendar.js" defer></script>
 </head>
 <body>
@@ -38,6 +40,7 @@
         </select>
       </label>
 
+      <button id="open-reservation" type="button" class="btn btn-secondary">预约填表</button>
       <button id="export-ics-btn" type="button" class="btn btn-secondary" title="导出当前筛选范围内的纪念币日程为 .ics 日历文件">
         导出 .ics
       </button>
@@ -159,6 +162,33 @@
     </aside>
   </main>
 
+  <dialog id="reservation" aria-labelledby="reservation-title">
+    <form method="dialog" autocomplete="off" novalidate>
+      <div class="reservation-head">
+        <h2 id="reservation-title">纪念币预约填表</h2>
+        <button type="button" class="icon-btn" id="reservation-close" aria-label="关闭">×</button>
+      </div>
+      <p id="reservation-schedule" hidden></p>
+      <div id="reservation-saved" hidden>
+        <strong id="reservation-mask"></strong>
+        <button type="button" class="text-link-btn" id="reservation-edit">更换资料</button>
+      </div>
+      <div id="reservation-fields">
+        <label>姓名<input id="reserve-name" type="text" placeholder="与身份证一致" maxlength="50" spellcheck="false" required></label>
+        <label>身份证号<input id="reserve-idCard" type="text" placeholder="18 位居民身份证号" maxlength="24" spellcheck="false" required></label>
+        <label>手机号<input id="reserve-phone" type="tel" placeholder="用于接收银行短信" maxlength="16" required></label>
+      </div>
+      <label>预约银行<select id="reserve-bank"></select></label>
+      <p id="reservation-route"></p>
+      <p class="reservation-note">资料仅在本次浏览器会话暂存。仅向最后指定的银行标签页填入空白项，授权有效期 8 小时。请自行选择网点与数量、完成验证并核对提交。同一品种只选一家银行的一个网点。</p>
+      <div id="reservation-status" role="status"></div>
+      <div class="reservation-actions">
+        <button type="button" class="text-link-btn" id="reservation-clear">清除资料</button>
+        <button type="button" class="btn btn-secondary" id="reservation-save">仅暂存</button>
+        <button type="submit" class="btn btn-primary" id="reservation-launch">打开并自动填写</button>
+      </div>
+    </form>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

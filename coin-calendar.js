@@ -65,6 +65,7 @@
     searchQuery: ""
   };
 
+  const openReservation = setupReservationDialog();
   let toastTimer = null;
 
   function describeError(message) {
@@ -142,7 +143,7 @@
     if (item.reserveStart) {
       const end = item.reserveEnd || item.reserveStart;
       if (today >= item.reserveStart && today <= end) {
-        return { text: "正在预约中", cls: "badge-status-live", tone: "reserve" };
+        return { text: coinParser.reservationBadge(item), cls: "badge-status-live", tone: "reserve" };
       }
       const dReserve = coinParser.diffDaysYmd(today, item.reserveStart);
       if (dReserve > 0) {
@@ -240,6 +241,17 @@
     return [...candidates].sort((a, b) => b.reserveStart.localeCompare(a.reserveStart))[0];
   }
 
+  function currentReservation() {
+    const nearest = findNearestReservationCoin();
+    const today = coinParser.todayYmd();
+    const issue = coinParser.newYear2027;
+    if (today >= issue.reserveStart && today <= issue.reserveEnd &&
+        (!nearest || (nearest.reserveEnd || nearest.reserveStart) < today || nearest.reserveStart > today)) {
+      return coinParser.withBankSchedule(issue);
+    }
+    return nearest;
+  }
+
   function populateProvinces() {
     for (const prov of coinParser.PBC_PROVINCES) {
       const opt = document.createElement("option");
@@ -316,7 +328,8 @@
         tone: "reserve",
         tag: st?.text || "近期预约",
         title: c.name,
-        sub: `预约期：${formatRangeCn(c.reserveStart, c.reserveEnd)}${c.limitPerPerson ? ` · 限额 ${c.limitPerPerson}` : ""}`,
+        sub: c.id === coinParser.newYear2027.id ? c.reserveTimeNote
+          : `预约期：${formatRangeCn(c.reserveStart, c.reserveEnd)}${c.limitPerPerson ? ` · 限额 ${c.limitPerPerson}` : ""}`,
         item: c,
         date: c.reserveStart
       });
@@ -586,7 +599,7 @@
     // 解析降级提示
     if (coin.parseStatus === "attachment-fallback") {
       els.coinDetailContent.append(
-        el("div", "fallback-note", "未能自动从附件中提取预约起止日期（可能为扫描版或特殊格式），已保留发行日期、公告正文及下方官方附件直达链接。")
+        el("div", "fallback-note", "未能完整读取央行附件，请以官方公告中的预约时间和承办网点为准。")
       );
     }
 
@@ -612,18 +625,31 @@
     const mineProv = state.settings.province;
     if (bankEntries.length > 0 && mineProv && coin.bankMap[mineProv]?.length) {
       const box = el("div", "province-highlight");
-      box.append(el("div", "province-highlight-title", `📍 ${mineProv} 承办银行（点击直达官网）`));
+      const localBanks = coin.bankMap[mineProv];
+      const isNewYear = coin.id === coinParser.newYear2027.id;
+      box.append(el("div", "province-highlight-title", `${mineProv} · ${localBanks.length} 家承办银行`));
+      if (isNewYear) box.append(el("div", "bank-note", coinParser.newYear2027.times));
       const linksWrap = el("div", "bank-links");
-      for (const bankName of coin.bankMap[mineProv]) {
+      for (const bankName of localBanks) {
         const info = coinParser.BANK_OFFICIAL_LINKS[bankName];
-        const a = el("a", "bank-link", `${bankName} ↗`);
-        a.href = info?.url || "https://www.pbc.gov.cn/";
+        const scan = isNewYear && bankName === "徽商银行";
+        const a = el("a", "bank-link", bankName + (scan ? " · 微信扫码" : "") + " ↗");
+        a.href = scan ? coinParser.newYear2027.hsNotice : info?.url || "https://www.pbc.gov.cn/";
         a.target = "_blank";
         a.rel = "noopener noreferrer";
-        a.title = info?.tip || bankName;
+        a.title = scan ? "使用手机微信扫描本期公告中的预约二维码" : info?.tip || bankName;
         linksWrap.append(a);
       }
+      if (localBanks.some(name => coinReservation.banks.includes(name))) {
+        const btn = el("button", "btn btn-primary btn-sm", "预约填表");
+        btn.type = "button";
+        btn.addEventListener("click", () => void openReservation(coin, mineProv));
+        linksWrap.append(btn);
+      }
       box.append(linksWrap);
+      if (isNewYear && mineProv === "安徽省") {
+        box.append(el("div", "bank-note", "徽商银行仅承办合肥、芜湖、马鞍山、淮北、淮南、阜阳、池州市区。其余四家可通过网页预约。"));
+      }
       els.coinDetailContent.append(box);
     }
 
@@ -928,6 +954,10 @@
   }
 
   function bindEvents() {
+    document.querySelector("#open-reservation").addEventListener("click", () => {
+      const selected = state.data.items.find(i => i.id === state.selectedCoinId && i.reserveStart);
+      void openReservation(selected || currentReservation(), state.settings.province);
+    });
     for (const btn of els.filterBtns) {
       btn.addEventListener("click", () => {
         state.filter = btn.dataset.filter || "all";
@@ -1034,6 +1064,7 @@
     });
 
     document.addEventListener("keydown", event => {
+      if (document.querySelector("#reservation").open) return;
       if (event.key === "Escape" && !els.settingsPopover.hidden) {
         els.settingsPopover.hidden = true;
         els.settingsBtn.setAttribute("aria-expanded", "false");
@@ -1060,6 +1091,7 @@
         let dirty = false;
         if (changes["quiet-play:coins:data"]?.newValue) {
           state.data = changes["quiet-play:coins:data"].newValue;
+          state.data.items = state.data.items.map(coinParser.withBankSchedule);
           dirty = true;
         }
         if (changes["quiet-play:coins:settings"]?.newValue) {
@@ -1094,6 +1126,17 @@
 
     if (!applyHashTarget()) {
       renderAll();
+    }
+
+    if (location.hash === "#reservation") {
+      history.replaceState(null, "", location.pathname);
+      void openReservation(currentReservation(), state.settings.province);
+    }
+
+    // 日历可能从下午一直打开至开约，切换状态时不刷新正在录入的资料。
+    for (const at of [coinParser.newYear2027.coinAt, coinParser.newYear2027.noteAt]) {
+      const delay = at - Date.now();
+      if (delay > 0 && delay < 86400000) setTimeout(renderAll, delay + 50);
     }
 
     // 首次安装尚无缓存，或后台正在执行同步时，复用进行中的检查任务并在完成后刷新界面

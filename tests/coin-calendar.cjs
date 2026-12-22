@@ -80,6 +80,19 @@ async function runUnitTests() {
   assert.deepEqual(work.bankMap["深圳市"], ["中国工商银行", "交通银行", "中国邮政储蓄银行", "华夏银行", "浦发银行"]);
   assert.deepEqual(work.bankMap["陕西省"], ["中国建设银行", "交通银行", "陕西省农村信用社联合社"]);
 
+  const newYear = parser.parseWorkArrangement(sampleWorkText
+    .replace("上海市 中国工商银行、交通银行、中国邮政储蓄银行", "安徽省 中国工商银行、中国农业银行、交通银行、中国邮政储蓄银行、徽商银行")
+    .replace("20枚。纪念钞每人预约、兑换限额为20张", "10枚/张"), 2026);
+  assert.deepEqual(newYear.bankMap["安徽省"], ["中国工商银行", "中国农业银行", "交通银行", "中国邮政储蓄银行", "徽商银行"]);
+  assert.equal(newYear.limitPerPerson, "10枚 / 10张");
+  const cached = parser.withBankSchedule({ id: "pbc-2026-31", limitPerPerson: "10枚" });
+  assert.equal(cached.limitPerPerson, "10枚 / 10张");
+  assert.match(cached.reserveTimeNote, /22:00.*22:30/);
+  assert.equal(parser.reservationBadge(cached, Date.parse("2026-12-22T21:59:59+08:00")), "22:00 开约");
+  assert.equal(parser.reservationBadge(cached, Date.parse("2026-12-22T22:00:00+08:00")), "币已开约，钞 22:30");
+  assert.equal(parser.reservationBadge(cached, Date.parse("2026-12-22T22:30:00+08:00")), "预约中");
+  assert.equal(parser.withBankSchedule(coin), coin);
+
   // 4. 测试合成最小 PDF（FlateDecode + ToUnicode CMap + 跨 BT 同基线拼接 + 页脚过滤）
   const cmapStream = zlib.deflateSync(Buffer.from(
     "begincmap\n2 beginbfchar\n<0001> <9884>\n<0002> <7EA6>\nendbfchar\n1 beginbfrange\n<0010> <0019> <0030>\nendbfrange\nendcmap",

@@ -30,13 +30,13 @@
   const BANK_OFFICIAL_LINKS = {
     "中国工商银行": {
       short: "工行",
-      url: "https://www.icbc.com.cn/",
-      tip: "官网首页/手机银行搜索“纪念币预约”"
+      url: "https://static.jnb.icbc.com.cn/ICBC/ICBCCOIN/roccentryPC.html",
+      tip: "工行纪念币预约申请"
     },
     "中国农业银行": {
       short: "农行",
-      url: "https://eapply.abchina.com/coin/",
-      tip: "农行纪念币预约专区 / 手机银行"
+      url: "https://coin.abchina.com.cn/",
+      tip: "农行纪念币预约专区"
     },
     "中国银行": {
       short: "中行",
@@ -50,13 +50,13 @@
     },
     "交通银行": {
       short: "交行",
-      url: "https://www.bankcomm.com/",
-      tip: "交通银行官网 / 手机银行搜索“纪念币”"
+      url: "https://apply.95559.com.cn/personbank/commemorativeOrderCoins/index.html",
+      tip: "交行纪念币预约，可从官网首页「纪念币预约」进入"
     },
     "中国邮政储蓄银行": {
       short: "邮储",
-      url: "https://www.psbc.com/",
-      tip: "邮储银行官网 / 手机银行“纪念币预约”"
+      url: "https://pbank.psbc.com/perbank/commemorativeCoinMake.gate",
+      tip: "邮储纪念币预约，若无法打开请从官网纪念币公告进入"
     },
     "华夏银行": {
       short: "华夏",
@@ -101,6 +101,41 @@
   };
 
   const KNOWN_BANK_NAMES = Object.keys(BANK_OFFICIAL_LINKS).filter(name => name !== "中国金币网");
+
+  // 央行附件只列日期。分时入口和徽商扫码公告仅适用于本次发行。
+  const newYear2027 = {
+    id: "pbc-2026-31",
+    name: "2027年贺岁普通纪念币和纪念钞",
+    reserveStart: "2026-12-22",
+    reserveEnd: "2026-12-23",
+    coinAt: Date.parse("2026-12-22T22:00:00+08:00"),
+    noteAt: Date.parse("2026-12-22T22:30:00+08:00"),
+    times: "北京时间 12 月 22 日 22:00 约币、22:30 约钞，23 日 24:00 截止",
+    // 首次同步尚未完成时也能打开安徽本期入口。来源为央行第 31 号公告附件。
+    bankMap: { 安徽省: ["中国工商银行", "中国农业银行", "交通银行", "中国邮政储蓄银行", "徽商银行"] },
+    hsNotice: "https://www.hsbank.com.cn/gkxx/tzgg/yhgg/gk/202612/t20261218_863891.html",
+    psbcNotice: "https://www.psbc.com/cn/gyyc/zygg/202612/t20261217_495742.html"
+  };
+
+  function withBankSchedule(item) {
+    if (item?.id !== newYear2027.id) return item;
+    return {
+      ...item,
+      reserveStart: item.reserveStart || newYear2027.reserveStart,
+      reserveEnd: item.reserveEnd || newYear2027.reserveEnd,
+      reserveTimeNote: newYear2027.times,
+      limitPerPerson: "10枚 / 10张",
+      bankMap: { ...newYear2027.bankMap, ...item.bankMap }
+    };
+  }
+
+  function reservationBadge(item, now = Date.now()) {
+    if (item?.id === newYear2027.id) {
+      if (now < newYear2027.coinAt) return "22:00 开约";
+      if (now < newYear2027.noteAt) return "币已开约，钞 22:30";
+    }
+    return "预约中";
+  }
 
   function pad2(n) {
     return String(n).padStart(2, "0");
@@ -423,7 +458,8 @@
     // 5. 预约兑换限额
     const limitSec = compact.match(/(?:六[、.]\s*)?(?:预约)?兑换限额([\s\S]{0,220}?)(?:七[、.]|身份证件要求|$)/);
     if (limitSec) {
-      const limits = [...limitSec[1].matchAll(/限额为?\s*(\d+\s*[枚张套])/g)].map(x => x[1].replace(/\s+/g, ""));
+      const limits = [...limitSec[1].matchAll(/限额为?\s*(\d+)\s*([枚张套])(?:\s*[/／]\s*([枚张套]))?/g)]
+        .flatMap(([, n, unit, second]) => second ? [n + unit, n + second] : [n + unit]);
       if (limits.length) {
         result.limitPerPerson = [...new Set(limits)].join(" / ");
       }
@@ -678,7 +714,7 @@
       allBanks: workInfo.allBanks?.length ? workInfo.allBanks : item.allBanks,
       parseStatus: (workInfo.reserveStart || workInfo.exchangeStart) ? "full" : "attachment-fallback"
     };
-    return merged;
+    return withBankSchedule(merged);
   }
 
   // 把纪念币条目展开为日历上的多阶段日程（预约期 / 核实期 / 兑换期 / 发行日 / 余量兑换）
@@ -835,6 +871,9 @@
     PBC_CHANNELS,
     PBC_PROVINCES,
     BANK_OFFICIAL_LINKS,
+    newYear2027,
+    withBankSchedule,
+    reservationBadge,
     formatDateYmd,
     addDaysYmd,
     todayYmd,
