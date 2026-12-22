@@ -16,11 +16,49 @@
   ];
   const banks = [...new Set(rules.map(([bank]) => bank))];
 
+  // 只对本期使用已核对过的产品列表地址。其他期次保留银行通用首页。
+  function entryUrl(bank, issue) {
+    const home = coinParser.BANK_OFFICIAL_LINKS[bank]?.url;
+    if (issue !== coinParser.newYear2027.id) return home;
+    if (bank === "中国农业银行") return "https://eapply.abchina.com.cn/coin/coin/CoinIssuesDistribution?typeid=202307";
+    if (bank === "交通银行") return home + "#/order";
+    return home;
+  }
+
+  // 已打开的页面须处于产品选择步骤。后续填表页即使也有「预约」字样，也不能启动定时点击。
+  function isEntryPage(raw) {
+    const bank = bankForUrl(raw);
+    if (!bank) return false;
+    const url = new URL(raw);
+    if (bank === "交通银行") return url.pathname === "/personbank/commemorativeOrderCoins/index.html" &&
+      (!url.hash || url.hash === "#/order");
+    if (url.hash) return false;
+    if (bank === "中国农业银行") return url.pathname === "/coin/coin/CoinIssuesDistribution" &&
+      url.searchParams.get("typeid") === "202307";
+    if (bank === "中国工商银行") return url.pathname === "/ICBC/ICBCCOIN/roccentryPC.html";
+    return bank === "中国邮政储蓄银行" && url.pathname === "/perbank/commemorativeCoinMake.gate";
+  }
+
+  // 额度查询仅允许查看公开表格，不能获得任何预约资料。
+  function isQuotaPage(raw) {
+    try {
+      const url = new URL(raw);
+      if (url.username || url.password) return false;
+      if (["https://eapply.abchina.com.cn", "https://eapply.abchina.com"].includes(url.origin)) {
+        return /^\/coin\/coin\/CoinAppointmentInfo\/?$/i.test(url.pathname);
+      }
+      return url.origin === "https://jnb.icbc.com.cn" && url.pathname === "/ICBCCOINWEBPC/" &&
+        /^#\/amountQuery(?:[/?]|$)/i.test(url.hash);
+    } catch {
+      return false;
+    }
+  }
+
   function bankForUrl(raw) {
     try {
       const url = new URL(raw);
       if (url.protocol !== "https:" || url.port || url.username || url.password) return "";
-      if (/query|modify|cancel|login|maintenance|查询|撤销|修改/i.test(decodeURIComponent(url.pathname + url.search + url.hash))) return "";
+      if (/query|search|modify|cancel|login|maintenance|CoinAppointmentInfo|查询|撤销|修改/i.test(decodeURIComponent(url.pathname + url.search + url.hash))) return "";
       return rules.find(([, host, path]) => url.hostname === host &&
         (path.test(url.pathname) || path.test(url.pathname + url.search)))?.[0] || "";
     } catch {
@@ -50,29 +88,49 @@
     return (await chrome.storage.session.get(key))[key];
   }
 
-  async function save(profile, bank = "", tabId = null) {
-    const checked = validateProfile(profile);
-    if (!checked.profile) throw new Error(checked.error);
-    // 仅最后一次指定的标签页有权读取。允许提前打开页面等候晚间开约。
-    const record = { profile: checked.profile, bank, tabId, until: Date.now() + 8 * 3600000 };
-    await chrome.storage.session.set({ [key]: record });
-    return record;
+  function activeTab(record, tabId, bank) {
+    const grant = record?.tabs?.[tabId];
+    return grant && grant.bank === bank && grant.until > Date.now() ? grant : null;
+  }
+
+  function authorized(sender, record) {
+    const bank = bankForUrl(sender.url);
+    if (!bank || sender.frameId !== 0 || sender.origin !== new URL(sender.url).origin ||
+        !Number.isInteger(sender.tab?.id)) return null;
+    return activeTab(record, sender.tab.id, bank);
+  }
+
+  // 扩展页面只发送保存意图。后台串行修改会话，避免两家银行同时写入时互相覆盖。
+  async function manage(action, data = {}) {
+    const result = await chrome.runtime.sendMessage({ type: "quiet-play:coin-manage", action, ...data });
+    if (!result?.ok) throw new Error("预约设置未保存");
+    return result.record;
+  }
+
+  function save(profile, bank = "", tabId = null, preferences = {}) {
+    return manage("save", { profile, bank, tabId, preferences });
   }
 
   async function requestedFields(sender, requested) {
-    const bank = bankForUrl(sender.url);
-    if (!bank || sender.frameId !== 0 || sender.origin !== new URL(sender.url).origin ||
-        !Number.isInteger(sender.tab?.id) || !Array.isArray(requested)) return null;
+    if (!Array.isArray(requested)) return null;
     const record = await read();
-    if (record?.bank !== bank || record.tabId !== sender.tab.id || !(record.until > Date.now())) return null;
+    const grant = authorized(sender, record);
+    if (!grant) return null;
     const values = {};
     for (const field of fields) {
       if (requested.includes(field)) values[field] = record.profile[field];
     }
-    return { values, until: record.until };
+    if (requested.includes("preferences") && grant.preferences) {
+      const prefs = grant.preferences;
+      values.preferences = prefs.bank && prefs.bank !== grant.bank
+        ? { gender: prefs.gender, province: prefs.province, city: prefs.city }
+        : prefs;
+    }
+    return { values, until: grant.until, scheduled: Boolean(grant.plan) };
   }
 
-  const api = { banks, bankForUrl, validateProfile, requestedFields, read, save, clear: () => chrome.storage.session.remove(key) };
+  const api = { banks, bankForUrl, entryUrl, isEntryPage, isQuotaPage, validateProfile, requestedFields, read, save, activeTab, authorized, key,
+    clear: () => manage("clear"), cancel: tabId => manage("cancel", { tabId }) };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.coinReservation = api;
 })(globalThis);

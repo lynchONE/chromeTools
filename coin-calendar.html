@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="coin-calendar.css">
   <script src="coin-parser.js" defer></script>
   <script src="coin-reservation.js" defer></script>
+  <script src="coin-outlets-ah.js" defer></script>
   <script src="coin-reservation-dialog.js" defer></script>
   <script src="coin-calendar.js" defer></script>
 </head>
@@ -178,9 +179,30 @@
         <label>身份证号<input id="reserve-idCard" type="text" placeholder="18 位居民身份证号" maxlength="24" spellcheck="false" required></label>
         <label>手机号<input id="reserve-phone" type="tel" placeholder="用于接收银行短信" maxlength="16" required></label>
       </div>
-      <label>预约银行<select id="reserve-bank"></select></label>
+      <div class="reservation-grid">
+        <label>性别<select id="reserve-gender"><option value="">不预填</option><option>男</option><option>女</option></select></label>
+        <label>预约数量<input id="reserve-quantity" type="number" min="1" step="1" placeholder="不预填"></label>
+        <label>省份<select id="reserve-province"></select></label>
+        <label>城市<input id="reserve-city" list="reserve-cities" maxlength="30" placeholder="选择或输入城市"></label>
+        <datalist id="reserve-cities"></datalist>
+        <label>预约银行<select id="reserve-bank"></select></label>
+        <label>区县<input id="reserve-district" maxlength="30" placeholder="可选，按官网名称"></label>
+      </div>
+      <label>兑换网点<select id="reserve-outlets" hidden></select><input id="reserve-outlet" maxlength="80" placeholder="选定城市和银行后选择或输入全称"></label>
+      <p id="reserve-allocation"></p>
+      <div class="reservation-grid">
+        <label>品种<select id="reserve-kind"><option value="">当前单一品种</option><option value="币">纪念币</option><option value="钞">纪念钞</option></select></label>
+        <label>兑换日期<input type="date" id="reserve-date"></label>
+      </div>
+      <p id="reserve-limit"></p>
+      <section id="reserve-watch" hidden>
+        <label><input type="checkbox" id="reserve-start">到点自动进入预约，仅等待页可定时刷新</label>
+        <label><input type="checkbox" id="reserve-sms" disabled>资料填好后，自动点击一次「获取短信验证码」</label>
+        <p id="reserve-watch-note"></p>
+      </section>
       <p id="reservation-route"></p>
-      <p class="reservation-note">资料仅在本次浏览器会话暂存。仅向最后指定的银行标签页填入空白项，授权有效期 8 小时。请自行选择网点与数量、完成验证并核对提交。同一品种只选一家银行的一个网点。</p>
+      <section id="reservation-tabs" hidden></section>
+      <p class="reservation-note">每个银行页面单独设置，有效期 8 小时。「仅暂存」不会启动新页面。更新扩展或重启浏览器会清空资料。同一品种只提交一次，请自行验证并提交。</p>
       <div id="reservation-status" role="status"></div>
       <div class="reservation-actions">
         <button type="button" class="text-link-btn" id="reservation-clear">清除资料</button>

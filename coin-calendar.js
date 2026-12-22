@@ -634,7 +634,7 @@
         const info = coinParser.BANK_OFFICIAL_LINKS[bankName];
         const scan = isNewYear && bankName === "徽商银行";
         const a = el("a", "bank-link", bankName + (scan ? " · 微信扫码" : "") + " ↗");
-        a.href = scan ? coinParser.newYear2027.hsNotice : info?.url || "https://www.pbc.gov.cn/";
+        a.href = scan ? coinParser.newYear2027.hsNotice : coinReservation.entryUrl(bankName, coin.id) || "https://www.pbc.gov.cn/";
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.title = scan ? "使用手机微信扫描本期公告中的预约二维码" : info?.tip || bankName;

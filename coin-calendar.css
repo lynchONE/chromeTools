@@ -1352,7 +1352,7 @@ body {
 }
 
 #reservation {
-  width: min(462px, calc(100vw - 24px));
+  width: min(650px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   padding: 20px;
   color: var(--ink);
@@ -1362,7 +1362,16 @@ body {
   box-shadow: var(--shadow-float);
 }
 #reservation::backdrop { background: rgb(12 24 48 / 0.42); }
-#reservation form, #reservation-fields { display: grid; gap: 12px; }
+#reservation form, #reservation-fields { display: grid; gap: 10px; }
+.reservation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(252px, 100%), 1fr)); gap: 10px 16px; }
+#reservation .reservation-grid label, #reservation form > label { min-width: 0; }
+#reservation #reserve-allocation { color: var(--accent-strong); }
+#reserve-allocation:empty { display: none; }
+#reserve-watch, #reservation-tabs { padding: 10px 12px; border-radius: 10px; background: var(--surface-subtle); display: grid; gap: 7px; }
+#reservation #reserve-watch label { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+#reserve-watch input { accent-color: var(--accent); margin: 0; }
+#reservation-tabs > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+#reservation-tabs button { flex: none; }
 .reservation-head, .reservation-actions, #reservation-saved {
   display: flex;
   gap: 8px;
@@ -1394,6 +1403,7 @@ body {
   border-radius: 8px;
 }
 #reservation-status { font-size: 12px; color: var(--danger); }
+#reservation-status.saved { color: var(--accent-strong); }
 #reservation-status:empty, #reservation-route:empty { display: none; }
 #reservation-clear { margin-right: auto; color: var(--danger); }
 #reservation .reservation-note { padding-top: 10px; border-top: 1px solid var(--line); }

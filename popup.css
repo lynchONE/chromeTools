@@ -323,6 +323,11 @@ h2 {
 
 .pane-sub, .pane-tip { color: var(--muted); font-size: 12px; }
 .pane-tip { margin: 0; padding: 0 2px; }
+#coin-quota { padding: 6px 12px 10px; }
+#coin-quota-rows { max-height: 150px; overflow-y: auto; }
+#coin-quota-rows > div { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+#coin-quota-rows b { color: var(--accent-strong); white-space: nowrap; }
+#coin-quota-rows .empty { color: var(--muted); }
 .link-btn {
   display: inline-flex;
   align-items: center;

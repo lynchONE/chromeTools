@@ -415,6 +415,42 @@ async function setupCoinCalendarEntry() {
   }
 }
 
+function setupCoinQuota(tab) {
+  const card = document.querySelector("#coin-quota");
+  const note = document.querySelector("#coin-quota-time");
+  const rows = document.querySelector("#coin-quota-rows");
+  const refresh = document.querySelector("#coin-quota-refresh");
+  async function scan() {
+    refresh.disabled = true;
+    try {
+      const result = await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:coin-inventory" }, { frameId: 0 });
+      rows.replaceChildren();
+      if (!result?.rows?.length) {
+        note.textContent = result?.allocationOnly ? "页面显示的是分配总额度，尚未识别到实时余量。" :
+          "未识别到余量。请在银行页面打开额度查询或网点列表。";
+        return;
+      }
+      note.textContent = [result.product, result.level, result.time ? "截至 " + result.time : "以页面显示为准", "仅当前页"].filter(Boolean).join(" · ");
+      for (const item of result.rows) {
+        const row = document.createElement("div");
+        const count = document.createElement("b");
+        count.textContent = item.available ? item.available.toLocaleString("zh-CN") : "已约满";
+        if (!item.available) count.className = "empty";
+        row.append(item.name, count);
+        rows.append(row);
+      }
+    } catch {
+      rows.replaceChildren();
+      note.textContent = "无法读取余量，请以银行页面为准。已进入预约请勿刷新。";
+    } finally {
+      refresh.disabled = false;
+    }
+  }
+  card.hidden = false;
+  refresh.addEventListener("click", scan);
+  void scan();
+}
+
 function setupCoinReservation(tab) {
   document.querySelector("#coin-open-reservation").addEventListener("click", async () => {
     try {
@@ -425,29 +461,87 @@ function setupCoinReservation(tab) {
     }
   });
   const bank = coinReservation.bankForUrl(tab?.url);
+  if (bank || coinReservation.isQuotaPage(tab?.url)) setupCoinQuota(tab);
   if (!bank) return;
   const fill = document.querySelector("#coin-fill-current");
+  const watchCurrent = document.querySelector("#coin-watch-current");
+  const hint = document.querySelector("#coin-fill-status");
+  const labels = { name: "姓名", idCard: "身份证号", phone: "手机号" };
   fill.hidden = false;
+  hint.hidden = false;
   fill.title = "将暂存资料填入" + bank + "当前预约页";
-  fill.addEventListener("click", async () => {
-    fill.disabled = true;
+
+  function describe(result) {
+    if (!result?.present) return "预约页未连接。已进入预约请手动继续，切勿刷新。";
+    const missing = Object.keys(labels).filter(key => !result.present.includes(key));
+    if (missing.length === 3) return "本页已启用，等待可识别的表单。若表单已显示，请手动补齐。";
+    const summary = result.written.length ? "已自动填入" + result.written.map(key => labels[key]).join("、") : "保留原有内容";
+    return summary + (missing.length ? "，请检查" + missing.map(key => labels[key]).join("、") + "。" : "，请核对三项后手动提交。");
+  }
+
+  const checkEntry = kind => chrome.tabs.sendMessage(tab.id,
+    { type: "quiet-play:coin-entry", kind, bank }, { frameId: 0 });
+  let displayedUntil;
+  async function readStatus() {
+    const record = await coinReservation.read();
+    watchCurrent.hidden = true;
+    if (!record?.profile) return "尚未暂存资料，请先点「预约填表」。";
+    const grant = coinReservation.activeTab(record, tab.id, bank);
+    if (!grant) {
+      const prefs = record.preferences;
+      if (prefs?.bank === bank && prefs.autoStart && prefs.issue === coinParser.newYear2027.id &&
+          coinReservation.isEntryPage(tab.url)) {
+        displayedUntil = record.until;
+        watchCurrent.textContent = "本页启用 " + (prefs.kind === "币" ? "22:00 约币" : "22:30 约钞") +
+          (prefs.autoSms ? " · 请求一次短信" : "");
+        watchCurrent.hidden = false;
+        return "本页未启用。可按暂存设置定时进入，或点「填入当前页」仅填表。";
+      }
+      return "资料已暂存，本页未启用。点击「填入当前页」可单独启用此页。";
+    }
+    const result = await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:coin-fill-status" }, { frameId: 0 });
+    const plan = grant.plan;
+    const entry = plan && !plan.locked && await checkEntry(plan.kind);
+    const watch = plan && [plan.kind === "币" ? "22:00 约币" : "22:30 约钞",
+      plan.locked ? "已停刷" : Date.now() > plan.at + 3600000 ? "定时已结束" :
+        entry === "waiting" ? "已识别入口，等待按钮开放" : entry ? "已识别入口，到点检查" : "未识别入口，请手动查看",
+      plan.sms ? "短信最多一次" : ""].filter(Boolean).join(" · ");
+    return [watch, describe(result), result?.optionStatus].filter(Boolean).join(" ");
+  }
+  let started = false;
+  const disconnected = "无法连接预约页。若仍在等待页可重新打开，已进入预约请勿刷新。";
+  readStatus().catch(() => disconnected).then(text => {
+    if (!started) hint.textContent = text;
+  });
+  async function activate(timed) {
+    started = true;
+    fill.disabled = watchCurrent.disabled = true;
     try {
       const record = await coinReservation.read();
       if (!record?.profile) {
-        showToolStatus("请先在「预约填表」中暂存本人资料。");
+        hint.textContent = "请先在「预约填表」中暂存本人资料。";
         return;
       }
-      await coinReservation.save(record.profile, bank, tab.id);
-      const result = await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:coin-fill-start" }, { frameId: 0 });
-      if (!result) throw new Error();
-      showToolStatus(result.count ? `已填入 ${result.count} 项，请核对后手动提交。`
-        : "暂无可填空项，表单显示后会再检查。");
+      const existing = coinReservation.activeTab(record, tab.id, bank);
+      const prefs = record.preferences;
+      if (timed && (record.until !== displayedUntil || existing || !prefs?.autoStart || prefs.bank !== bank ||
+          !await checkEntry(prefs.kind))) {
+        hint.textContent = "设置已变更或未识别到所选品种入口，未启动定时预约。请核对页面。";
+        return;
+      }
+      const preferences = existing?.preferences || (timed ? prefs : { ...prefs, autoStart: false, autoSms: false });
+      if (!existing) await coinReservation.save(record.profile, bank, tab.id, preferences);
+      watchCurrent.hidden = true;
+      await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:coin-fill-start" }, { frameId: 0 });
+      hint.textContent = await readStatus();
     } catch {
-      showToolStatus("无法连接预约表单，请刷新银行页面后重试。", { tone: "error" });
+      hint.textContent = disconnected;
     } finally {
-      fill.disabled = false;
+      fill.disabled = watchCurrent.disabled = false;
     }
-  });
+  }
+  fill.addEventListener("click", () => activate(false));
+  watchCurrent.addEventListener("click", () => activate(true));
 }
 
 async function showSite() {
