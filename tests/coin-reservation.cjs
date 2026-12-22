@@ -354,7 +354,7 @@ async function testExtension() {
     assert.match(await calendar.innerText("#reservation-status"), /刷新间隔/);
     await calendar.fill("#reserve-seconds", "7");
     await calendar.click("#reservation-save");
-    await calendar.locator("#reservation-status").filter({ hasText: "已暂存" }).waitFor();
+    await calendar.locator("#reservation-status").filter({ hasText: "已加密保存" }).waitFor();
     await calendar.click("#reservation-close");
     await calendar.click("#open-reservation");
     assert.equal(await calendar.inputValue("#reserve-outlets"), "合肥包河支行营业室");

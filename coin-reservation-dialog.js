@@ -42,7 +42,7 @@ function setupReservationDialog() {
     for (const input of fields.querySelectorAll("input")) input.value = "";
     fields.hidden = Boolean(profile);
     saved.hidden = !record?.selected;
-    save.textContent = profile ? "更新暂存" : "仅暂存";
+    save.textContent = profile ? "更新本机资料" : "保存到本机";
     clear.hidden = saved.hidden;
     remove.hidden = !profile;
     people.replaceChildren(...coinReservation.people(record).map(([id, person]) =>
@@ -202,7 +202,7 @@ function setupReservationDialog() {
       const record = fields.hidden ? await coinReservation.read() : null;
       if (fields.hidden && record?.until !== displayedUntil) {
         restore(record, "");
-        status.textContent = "暂存资料已变更，请重新核对后再打开银行页面。";
+        status.textContent = "预约资料已变更，请重新核对后再打开银行页面。";
         return;
       }
       const data = fields.hidden ? record?.profiles?.[people.value] : {
@@ -262,12 +262,12 @@ function setupReservationDialog() {
       } else {
         showProfile(await coinReservation.save(result.profile, "", null, preferences));
         status.classList.add("saved");
-        status.textContent = "已暂存，可在任一支持的银行选择此人。修改同一证件的资料会停止该人的旧授权。";
+        status.textContent = "已加密保存到本机，更新或重启后仍可使用。";
         bank.focus();
       }
     } catch {
       if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
-      status.textContent = "暂存或打开银行页面失败，请重新加载扩展后再试。";
+      status.textContent = "保存资料或打开银行页面失败，请检查本机存储空间并重试。";
     } finally {
       save.disabled = false;
       launch.disabled = !bank.value;
@@ -338,10 +338,15 @@ function setupReservationDialog() {
     prefs.date.max = item?.exchangeEnd || "";
     dialog.querySelector("#reserve-limit").textContent = "选填项留空则跳过。若网页明确显示可预约余量不足，按较小值填入，余量为零时跳过数量。";
     try {
-      restore(await coinReservation.read(), province);
+      const record = await coinReservation.read();
+      restore(record, province);
+      if (record?.profiles?.[record.selected] && !record.savedLocally && globalThis.coinStore) {
+        status.classList.add("saved");
+        status.textContent = "旧版资料已加密保存到本机，可在更新后继续使用。";
+      }
     } catch {
       restore(null, province);
-      status.textContent = "当前浏览器无法使用会话存储，请直接在银行官网填写。";
+      status.textContent = "本机预约资料读取失败，请勿清除扩展数据。";
     }
     dialog.showModal();
     (fields.hidden ? bank : fields.querySelector("input")).focus();

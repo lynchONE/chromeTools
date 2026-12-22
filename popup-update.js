@@ -331,8 +331,15 @@ async function setupUpdatePanel() {
 
   async function runApply() {
     if (busyApplying || busyChecking) return;
+    // 新弹窗可能连接着只保存会话资料的旧后台，必须先完成本机写入再触发重载。
+    try {
+      await coinReservation.migrateSession();
+    } catch {
+      showToolStatus("无法确认预约资料已保存，已暂停更新。请在「预约填表」中检查资料。", { tone: "error" });
+      return;
+    }
     const summary = getSummary();
-    if (summary.needsReload || stateData.helper.status === "mismatch") {
+    if (reloadReason || summary.needsReload || stateData.helper.status === "mismatch") {
       chrome.runtime.reload();
       return;
     }
@@ -397,7 +404,7 @@ async function setupUpdatePanel() {
   });
 
   checkNowBtn?.addEventListener("click", () => {
-    if (reloadReason) chrome.runtime.reload();
+    if (reloadReason) void runApply();
     else void runCheck();
   });
   helperReprobeBtn?.addEventListener("click", () => void reprobeHelper());

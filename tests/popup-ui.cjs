@@ -52,6 +52,13 @@ async function testPendingReload() {
     assert.ok(await page.isHidden("#update-helper-box"));
     const button = page.locator("#update-primary-btn").filter({ hasText: "重新加载扩展" });
     await button.waitFor();
+    // 模拟仍在使用旧版会话存储的预约人，没有提前打开新版预约窗口。
+    await worker.evaluate(() => chrome.storage.session.set({
+      [coinReservation.key]: {
+        profiles: { old: { name: "测试甲", idCard: "99000020000101008X", phone: "13800000000" } },
+        selected: "old", preferences: { seconds: 6, autoStart: true }, presets: {}, tabs: {}, sent: {}
+      }
+    }));
     await Promise.all([
       worker.waitForEvent("close", { timeout: 8000 }),
       button.click().catch(error => { if (!page.isClosed()) throw error; })
@@ -68,6 +75,10 @@ async function testPendingReload() {
       }
     }
     assert.equal(await fresh.evaluate(() => chrome.runtime.getManifest().version), manifest.version);
+    assert.equal(await fresh.evaluate(() => coinReservation.session()), undefined);
+    const restored = await fresh.evaluate(() => coinReservation.read());
+    assert.equal(restored.profiles.old.name, "测试甲");
+    assert.deepEqual(restored.preferences, { seconds: 6 });
     await fresh.locator("#sidebar-update-btn").click();
     assert.doesNotMatch(await fresh.innerText("#update-subline"), /更新包版本不高于/);
     assert.ok(await fresh.isHidden("#update-primary-btn"));

@@ -469,7 +469,7 @@ function setupCoinReservation(tab) {
   const labels = { name: "姓名", idCard: "身份证号", phone: "手机号" };
   fill.hidden = false;
   hint.hidden = false;
-  fill.title = "将暂存资料填入" + bank + "当前预约页";
+  fill.title = "将本机资料填入" + bank + "当前预约页";
 
   function describe(result) {
     if (!result?.present) return "预约页未连接。已进入预约请手动继续，切勿刷新。";
@@ -485,7 +485,7 @@ function setupCoinReservation(tab) {
   async function readStatus() {
     const record = await coinReservation.read();
     watchCurrent.hidden = true;
-    if (!record?.selected) return "尚未暂存资料，请先点「预约填表」。";
+    if (!record?.selected) return "尚未保存资料，请先点「预约填表」。";
     const grant = coinReservation.activeTab(record, tab.id, bank);
     if (!grant) {
       const prefs = record.presets[bank] || record.preferences;
@@ -521,7 +521,7 @@ function setupCoinReservation(tab) {
     try {
       const record = await coinReservation.read();
       if (!record?.selected) {
-        hint.textContent = "请先在「预约填表」中暂存本人资料。";
+        hint.textContent = "请先在「预约填表」中保存本人资料。";
         return;
       }
       const existing = coinReservation.activeTab(record, tab.id, bank);

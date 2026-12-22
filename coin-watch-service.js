@@ -1,4 +1,4 @@
-/* 会话中按人保存资料，按银行保存上次预约选项，实际填写只认当前标签页的授权。 */
+/* 预约人和银行偏好保存在本机，实际填写只认当前会话的标签页授权。 */
 (() => {
   const api = coinReservation;
   const alarmPrefix = "quiet-play:coin-open:";
@@ -13,7 +13,7 @@
   const send = (id, type) => chrome.tabs.sendMessage(Number(id), { type }, { frameId: 0 }).catch(() => {});
 
   async function revoke(tabId, closed = false) {
-    const record = await api.read();
+    const record = await api.session();
     if (!record?.tabs?.[tabId]) return;
     delete record.tabs[tabId];
     await persist(record);
@@ -38,6 +38,7 @@
     const record = await api.read() || { profiles: {}, tabs: {}, sent: {}, presets: {} };
     const { tabs, profiles } = record;
     if (action === "clear") {
+      await coinStore.clear();
       await chrome.storage.session.remove(api.key);
       await Promise.all(Object.keys(tabs).map(id => chrome.alarms.clear(alarmPrefix + id)));
       for (const id of Object.keys(tabs)) void send(id, "quiet-play:coin-revoked");
@@ -87,6 +88,8 @@
         }
       }
     }
+    await coinStore.save(record);
+    record.savedLocally = true;
     await persist(record);
     for (const id of stopped) {
       await chrome.alarms.clear(alarmPrefix + id);
@@ -151,7 +154,7 @@
   }
 
   async function progress(message, sender) {
-    const record = await api.read();
+    const record = await api.session();
     const grant = api.authorized(sender, record);
     const plan = grant?.plan;
     if (!plan || !sender.documentId || message.profileId !== grant.profileId) return null;
@@ -214,7 +217,7 @@
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type === "quiet-play:coin-manage") {
       if (!["popup.html","coin-calendar.html"].some(page => sender.url?.split("#")[0] === chrome.runtime.getURL(page))) return;
-      serialize(() => manage(message)).then(record => respond({ ok: true, record }), () => respond({ ok: false }));
+      serialize(() => manage(message)).then(record => respond({ ok: true, record, local: true }), () => respond({ ok: false }));
     } else if (message?.type === "quiet-play:coin-watch") {
       serialize(() => progress(message, sender)).then(respond, () => respond(null));
     } else if (message?.type === "quiet-play:coin-panel") {

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="coin-calendar.css">
   <script src="coin-parser.js" defer></script>
+  <script src="coin-store.js" defer></script>
   <script src="coin-reservation.js" defer></script>
   <script src="coin-outlets-ah.js" defer></script>
   <script src="coin-reservation-dialog.js" defer></script>
@@ -205,11 +206,11 @@
       </section>
       <p id="reservation-route"></p>
       <section id="reservation-tabs" hidden></section>
-      <p class="reservation-note">预约人可在四家银行通用。各标签页独立授权 8 小时，打开后可在右侧切换预约人或暂停刷新。重载扩展或重启浏览器会清空资料。每人同一品种只提交一次。</p>
+      <p class="reservation-note">资料加密保存在本机浏览器，更新或重启后保留。每页授权 8 小时，更新后需重新选择预约人并启用定时和短信。卸载扩展会删除资料。</p>
       <div id="reservation-status" role="status"></div>
       <div class="reservation-actions">
         <button type="button" class="text-link-btn" id="reservation-clear">清除全部资料</button>
-        <button type="button" class="btn btn-secondary" id="reservation-save">仅暂存</button>
+        <button type="button" class="btn btn-secondary" id="reservation-save">保存到本机</button>
         <button type="submit" class="btn btn-primary" id="reservation-launch">打开并自动填写</button>
       </div>
     </form>

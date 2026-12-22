@@ -97,7 +97,7 @@ async function run() {
     for (const [name, value] of Object.entries(two)) await calendar.fill("#reserve-" + name, value);
     await calendar.selectOption("#reserve-gender", "男");
     await calendar.click("#reservation-save");
-    await calendar.locator("#reservation-status").filter({ hasText: "已暂存" }).waitFor();
+    await calendar.locator("#reservation-status").filter({ hasText: "已加密保存" }).waitFor();
     assert.equal(Object.keys((await read()).profiles).length, 2, "同一证件更新时不重复添加");
     const b = await newTab();
     await b.page.goto(reservation.entryUrl(abc, newYear2027.id));

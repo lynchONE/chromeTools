@@ -1,4 +1,4 @@
-/* 纪念币预约资料只在扩展的会话存储中暂存，不写入地址簿或日历缓存。 */
+/* 预约人保存在扩展本机数据库，标签页授权只在当前浏览器会话内有效。 */
 (function (root) {
   "use strict";
 
@@ -90,8 +90,21 @@
     return { profile: { name, idCard, phone } };
   }
 
-  async function read() {
+  async function session() {
     return (await chrome.storage.session.get(key))[key];
+  }
+
+  async function migrateSession() {
+    const current = await session();
+    // 已覆盖代码但还没有重载旧扩展时，先将仍在内存里的多人资料迁移到本机。
+    if (root.coinStore && !current?.savedLocally && current?.profiles?.[current.selected]) {
+      await root.coinStore.save(current);
+    }
+    return current;
+  }
+
+  async function read() {
+    return await migrateSession() || root.coinStore?.read();
   }
 
   function activeTab(record, tabId, bank) {
@@ -117,7 +130,7 @@
       " · 证件 " + profile.idCard.slice(-4) + " · 手机 " + profile.phone.slice(-4);
   }
 
-  // 会话存储读回对象键的顺序可能变化，选择器始终按首次添加顺序排列。
+  // 选择器始终按首次添加顺序排列。
   function people(record) {
     return Object.entries(record?.profiles || {}).sort((a, b) => a[1].createdAt - b[1].createdAt);
   }
@@ -126,6 +139,11 @@
   async function manage(action, data = {}) {
     const result = await chrome.runtime.sendMessage({ type: "quiet-play:coin-manage", action, ...data });
     if (!result?.ok) throw new Error("预约设置未保存");
+    // 新页面仍连接旧版后台时，后台尚不会持久化。同步保存或清除，避免重载后回退。
+    if (root.coinStore && !result.local) {
+      if (result.record) await root.coinStore.save(result.record);
+      else if (["clear", "remove"].includes(action)) await root.coinStore.clear();
+    }
     return result.record;
   }
 
@@ -135,7 +153,7 @@
 
   async function requestedFields(sender, requested) {
     if (!Array.isArray(requested)) return null;
-    const record = await read();
+    const record = await session();
     const grant = authorized(sender, record);
     if (!grant) return null;
     const profile = record.profiles[grant.profileId];
@@ -153,7 +171,7 @@
   }
 
   const api = { banks, bankForUrl, entryUrl, isEntryPage, isQuotaPage, validateProfile, requestedFields, read, save, activeTab, authorized, key,
-    senderBank, summary, people, defaultSeconds, validSeconds, nextOpening, remove: profileId => manage("remove", { profileId }),
+    session, migrateSession, senderBank, summary, people, defaultSeconds, validSeconds, nextOpening, remove: profileId => manage("remove", { profileId }),
     clear: () => manage("clear"), cancel: tabId => manage("cancel", { tabId }) };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.coinReservation = api;
