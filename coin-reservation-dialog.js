@@ -4,6 +4,8 @@ function setupReservationDialog() {
   const form = dialog.querySelector("form");
   const schedule = dialog.querySelector("#reservation-schedule");
   const saved = dialog.querySelector("#reservation-saved");
+  const people = dialog.querySelector("#reservation-mask");
+  const remove = dialog.querySelector("#reservation-remove");
   const fields = dialog.querySelector("#reservation-fields");
   const bank = dialog.querySelector("#reserve-bank");
   const route = dialog.querySelector("#reservation-route");
@@ -18,6 +20,7 @@ function setupReservationDialog() {
   const cities = dialog.querySelector("#reserve-cities");
   const autoStart = dialog.querySelector("#reserve-start");
   const autoSms = dialog.querySelector("#reserve-sms");
+  const seconds = dialog.querySelector("#reserve-seconds");
   const tabs = dialog.querySelector("#reservation-tabs");
   prefs.province.add(new Option("暂不选择", ""));
   for (const name of coinParser.PBC_PROVINCES) prefs.province.add(new Option(name, name));
@@ -33,16 +36,20 @@ function setupReservationDialog() {
     return anchor;
   }
 
-  function showProfile(record) {
-    const profile = record?.profile;
+  function showProfile(record, selected = record?.selected) {
+    const profile = record?.profiles?.[selected];
     displayedUntil = record?.until;
     for (const input of fields.querySelectorAll("input")) input.value = "";
     fields.hidden = Boolean(profile);
-    saved.hidden = !profile;
+    saved.hidden = !record?.selected;
     save.textContent = profile ? "更新暂存" : "仅暂存";
-    clear.hidden = !profile;
-    dialog.querySelector("#reservation-mask").textContent = profile
-      ? profile.name.slice(0, 1) + "** · 证件尾号 " + profile.idCard.slice(-4) + " · 手机尾号 " + profile.phone.slice(-4) : "";
+    clear.hidden = saved.hidden;
+    remove.hidden = !profile;
+    people.replaceChildren(...coinReservation.people(record).map(([id, person]) =>
+      new Option(person.name + " · 证件 " + person.idCard.slice(-4) + " · 手机 " + person.phone.slice(-4), id)));
+    if (!profile) people.add(new Option("新增预约人", ""));
+    people.value = selected || "";
+    prefs.gender.value = profile?.gender || "";
     status.textContent = "";
     showTabs(record);
   }
@@ -53,8 +60,9 @@ function setupReservationDialog() {
       if (grant.until <= Date.now()) continue;
       const row = document.createElement("div");
       const plan = grant.plan;
-      const state = !plan ? "仅填表" : plan.locked ? "已停刷" : !plan.doc ? "等待连接" :
-        Date.now() > plan.at + 3600000 ? "定时已结束" : Date.now() >= plan.at ? "请检查入口" :
+      const state = !plan ? "仅填表" : plan.locked ? "已停刷" : plan.paused ? "已暂停" : !plan.doc ? "等待连接" :
+        plan.manual ? "连续刷新" :
+        Date.now() > plan.endAt ? "定时已结束" : !plan.kind ? "币钞通用" : Date.now() >= plan.at ? "请检查入口" :
         plan.kind === "币" ? "22:00 定时" : "22:30 定时";
       const cancel = document.createElement("button");
       cancel.type = "button";
@@ -64,7 +72,7 @@ function setupReservationDialog() {
         await coinReservation.cancel(Number(id));
         showTabs(await coinReservation.read());
       };
-      row.append([grant.bank, grant.preferences.kind, grant.preferences.outlet, state].filter(Boolean).join(" · "), cancel);
+      row.append([record.profiles[grant.profileId]?.name, grant.bank, grant.preferences.kind, grant.preferences.outlet, state].filter(Boolean).join(" · "), cancel);
       tabs.append(row);
     }
     tabs.hidden = !tabs.childElementCount;
@@ -74,8 +82,9 @@ function setupReservationDialog() {
     dialog.querySelector("#reserve-watch").hidden = currentIssue?.id !== coinParser.newYear2027.id;
     autoSms.disabled = !autoStart.checked;
     if (!autoStart.checked) autoSms.checked = false;
-    const slot = prefs.kind.value === "币" ? "北京时间 22:00 约币" : prefs.kind.value === "钞" ? "北京时间 22:30 约钞" : "请先选择币或钞";
-    dialog.querySelector("#reserve-watch-note").textContent = slot + "。开约后首分钟每 15 秒最多刷新一次，共最多 4 次。点击预约前即停刷，排队、验证或填表时不刷新。";
+    const slot = prefs.kind.value === "币" ? "北京时间 22:00 约币" : prefs.kind.value === "钞" ? "北京时间 22:30 约钞" :
+      "币钞共用资料。到点只有一个入口可用时自动进入，两个都可用时请手动点选";
+    dialog.querySelector("#reserve-watch-note").textContent = slot + "。可在银行页调速或暂停。持续刷新至发现可预约入口，点击前即停刷。";
   }
   prefs.kind.addEventListener("change", showWatch);
   autoStart.addEventListener("change", showWatch);
@@ -145,11 +154,12 @@ function setupReservationDialog() {
     showProfile(record);
     const stored = record?.preferences || {};
     const same = stored.issue === currentIssue?.id;
-    for (const key of prefKeys) prefs[key].value = same || key === "gender" ? stored[key] || "" : "";
+    for (const key of prefKeys) if (key !== "gender") prefs[key].value = same ? stored[key] || "" : "";
     if (!prefs.province.value) prefs.province.value = province || "";
     showProvince(same ? stored.bank || record?.bank : "");
     autoStart.checked = same && Boolean(stored.autoStart);
     autoSms.checked = same && Boolean(stored.autoSms);
+    seconds.value = stored.seconds || coinReservation.defaultSeconds;
     showWatch();
   }
 
@@ -195,7 +205,7 @@ function setupReservationDialog() {
         status.textContent = "暂存资料已变更，请重新核对后再打开银行页面。";
         return;
       }
-      const data = fields.hidden ? record?.profile : {
+      const data = fields.hidden ? record?.profiles?.[people.value] : {
         name: form.querySelector("#reserve-name").value,
         idCard: form.querySelector("#reserve-idCard").value,
         phone: form.querySelector("#reserve-phone").value
@@ -212,13 +222,21 @@ function setupReservationDialog() {
       preferences.limit = Number(prefs.quantity.max) || null;
       preferences.autoStart = currentIssue?.id === coinParser.newYear2027.id && autoStart.checked;
       preferences.autoSms = preferences.autoStart && autoSms.checked;
+      preferences.seconds = seconds.valueAsNumber;
+      if (!coinReservation.validSeconds(preferences.seconds)) {
+        status.textContent = "刷新间隔请填写 1 至 3600 之间的整数秒。";
+        seconds.focus();
+        return;
+      }
       if (preferences.autoStart) {
-        if (!bank.value || !preferences.kind) {
-          status.textContent = "到点预约需要先选择银行和具体品种。";
+        if (!bank.value) {
+          status.textContent = "到点预约需要先选择银行。";
           return;
         }
-        const at = preferences.kind === "币" ? coinParser.newYear2027.coinAt : coinParser.newYear2027.noteAt;
-        if (Date.now() + 8 * 3600000 <= at || Date.now() > at + 3600000) {
+        const { coinAt, noteAt } = coinParser.newYear2027;
+        const first = preferences.kind === "钞" ? noteAt : coinAt;
+        const last = preferences.kind === "币" ? coinAt : noteAt;
+        if (Date.now() + 8 * 3600000 <= first || Date.now() > last + 3600000) {
           status.textContent = "请在开约前 8 小时至开约后 1 小时内启用，或取消勾选以仅填表。";
           return;
         }
@@ -244,7 +262,7 @@ function setupReservationDialog() {
       } else {
         showProfile(await coinReservation.save(result.profile, "", null, preferences));
         status.classList.add("saved");
-        status.textContent = "已暂存，已打开的预约页保留原设置。更换身份资料会停止原有页面。";
+        status.textContent = "已暂存，可在任一支持的银行选择此人。修改同一证件的资料会停止该人的旧授权。";
         bank.focus();
       }
     } catch {
@@ -288,10 +306,18 @@ function setupReservationDialog() {
     showProfile(null);
     form.reset();
   });
-  dialog.querySelector("#reservation-edit").addEventListener("click", () => {
-    showProfile(null);
-    clear.hidden = false;
+  people.addEventListener("change", async () => {
+    const id = people.value;
+    showProfile(await coinReservation.read(), id);
+  });
+  dialog.querySelector("#reservation-edit").addEventListener("click", async () => {
+    showProfile(await coinReservation.read(), "");
     fields.querySelector("input").focus();
+  });
+  remove.addEventListener("click", async () => {
+    if (!people.value) return;
+    showProfile(await coinReservation.remove(people.value));
+    status.textContent = "已删除该预约人并停止其授权，银行页面已填内容请自行处理。";
   });
   clear.addEventListener("click", async () => {
     try {

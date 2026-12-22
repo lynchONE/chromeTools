@@ -171,8 +171,10 @@
       </div>
       <p id="reservation-schedule" hidden></p>
       <div id="reservation-saved" hidden>
-        <strong id="reservation-mask"></strong>
-        <button type="button" class="text-link-btn" id="reservation-edit">更换资料</button>
+        <label for="reservation-mask">预约人</label>
+        <select id="reservation-mask"></select>
+        <button type="button" class="text-link-btn" id="reservation-edit">新增预约人</button>
+        <button type="button" class="text-link-btn" id="reservation-remove">删除此人</button>
       </div>
       <div id="reservation-fields">
         <label>姓名<input id="reserve-name" type="text" placeholder="与身份证一致" maxlength="50" spellcheck="false" required></label>
@@ -191,21 +193,22 @@
       <label>兑换网点<select id="reserve-outlets" hidden></select><input id="reserve-outlet" maxlength="80" placeholder="选定城市和银行后选择或输入全称"></label>
       <p id="reserve-allocation"></p>
       <div class="reservation-grid">
-        <label>品种<select id="reserve-kind"><option value="">当前单一品种</option><option value="币">纪念币</option><option value="钞">纪念钞</option></select></label>
+        <label>品种<select id="reserve-kind"><option value="">币钞通用（默认）</option><option value="币">只约纪念币</option><option value="钞">只约纪念钞</option></select></label>
         <label>兑换日期<input type="date" id="reserve-date"></label>
       </div>
       <p id="reserve-limit"></p>
       <section id="reserve-watch" hidden>
+        <label>刷新间隔<input type="number" id="reserve-seconds" min="1" max="3600" step="1" value="15" required>秒</label>
         <label><input type="checkbox" id="reserve-start">到点自动进入预约，仅等待页可定时刷新</label>
         <label><input type="checkbox" id="reserve-sms" disabled>资料填好后，自动点击一次「获取短信验证码」</label>
         <p id="reserve-watch-note"></p>
       </section>
       <p id="reservation-route"></p>
       <section id="reservation-tabs" hidden></section>
-      <p class="reservation-note">每个银行页面单独设置，有效期 8 小时。「仅暂存」不会启动新页面。更新扩展或重启浏览器会清空资料。同一品种只提交一次，请自行验证并提交。</p>
+      <p class="reservation-note">预约人可在四家银行通用。各标签页独立授权 8 小时，打开后可在右侧切换预约人或暂停刷新。重载扩展或重启浏览器会清空资料。每人同一品种只提交一次。</p>
       <div id="reservation-status" role="status"></div>
       <div class="reservation-actions">
-        <button type="button" class="text-link-btn" id="reservation-clear">清除资料</button>
+        <button type="button" class="text-link-btn" id="reservation-clear">清除全部资料</button>
         <button type="button" class="btn btn-secondary" id="reservation-save">仅暂存</button>
         <button type="submit" class="btn btn-primary" id="reservation-launch">打开并自动填写</button>
       </div>

@@ -1370,6 +1370,7 @@ body {
 #reserve-watch, #reservation-tabs { padding: 10px 12px; border-radius: 10px; background: var(--surface-subtle); display: grid; gap: 7px; }
 #reservation #reserve-watch label { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
 #reserve-watch input { accent-color: var(--accent); margin: 0; }
+#reservation #reserve-seconds { width:88px; padding:5px 8px; }
 #reservation-tabs > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
 #reservation-tabs button { flex: none; }
 .reservation-head, .reservation-actions, #reservation-saved {
@@ -1406,6 +1407,9 @@ body {
 #reservation-status.saved { color: var(--accent-strong); }
 #reservation-status:empty, #reservation-route:empty { display: none; }
 #reservation-clear { margin-right: auto; color: var(--danger); }
+#reservation #reservation-saved label { display:block; }
+#reservation-mask { flex:1 1 245px; min-width:0; max-width:100%; }
+#reservation-remove { color:var(--danger); }
 #reservation .reservation-note { padding-top: 10px; border-top: 1px solid var(--line); }
 .bank-links .btn { margin-left: auto; }
 #reservation a { color: var(--accent-strong); }

@@ -16,6 +16,7 @@
   let watching;
   let afterFill;
   let recheck;
+  let currentProfile;
 
   function labelText(node) {
     // 获取验证码的按钮可能用 span 绘制，也可能放在包裹手机号输入框的 label 内。
@@ -139,7 +140,7 @@
     try {
       const data = await request(fields);
       if (session !== watching) return;
-      if (!data) {
+      if (!data || data.profileId !== currentProfile) {
         stop();
         return;
       }
@@ -177,6 +178,7 @@
       }
     } finally {
       busy = false;
+      coinPanel.filled(status());
       afterFill?.();
     }
   }
@@ -195,6 +197,7 @@
     const grant = await request([]);
     if (!grant) return null;
     stop();
+    currentProfile = grant.profileId;
     watching = new AbortController();
     const options = { signal: watching.signal, capture: true };
     expires = setTimeout(stop, Math.max(0, grant.until - Date.now()));
@@ -211,6 +214,7 @@
         const choice = coinOptions.identify(input);
         coinOptions.edited(input);
         if (choice) optionAttempts.add(choice);
+        if (choice === "kind") schedule();
         if (!(input instanceof HTMLInputElement) || edited.has(input)) return;
         edited.add(input);
         // 有的表单会在用户编辑后替换控件，记住其字段，避免把旧信息写回新节点。
@@ -223,15 +227,33 @@
     }
     if (grant.scheduled) {
       const session = watching;
-      const attached = await coinWatch.attach(session.signal, controls, request, () => !busy && optionsReady);
+      const attached = await coinWatch.attach(session.signal, controls, request, () => !busy && optionsReady, grant.profileId);
       if (watching !== session) return null;
       afterFill = attached;
     }
     await fill();
+    void coinPanel.sync();
     return status();
   }
 
+  function restart() {
+    stop();
+    filled = new WeakMap();
+    edited = new WeakSet();
+    editedFields.clear();
+    optionAttempts.clear();
+    optionStatus = "";
+    optionsReady = true;
+    attempts.clear();
+    return start();
+  }
+
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.type === "quiet-play:coin-revoked" && sender.id === chrome.runtime.id) {
+      stop();
+      void coinPanel.sync();
+      return;
+    }
     if (sender.url !== chrome.runtime.getURL("popup.html")) return;
     if (message?.type === "quiet-play:coin-inventory") {
       if (coinReservation.bankForUrl(location.href) || coinReservation.isQuotaPage(location.href)) respond(coinOptions.inventory());
@@ -248,14 +270,9 @@
     }
     if (message?.type !== "quiet-play:coin-fill-start") return;
     // 只有主动再次点击「填入当前页」才重新检查用户自己清空的字段。
-    filled = new WeakMap();
-    edited = new WeakSet();
-    editedFields.clear();
-    optionAttempts.clear();
-    optionStatus = "";
-    attempts.clear();
-    start().then(respond, () => respond(null));
+    restart().then(respond, () => respond(null));
     return true;
   });
+  coinPanel.mount({ stop, restart, status });
   void start();
 })();

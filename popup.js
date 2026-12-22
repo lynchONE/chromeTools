@@ -485,28 +485,30 @@ function setupCoinReservation(tab) {
   async function readStatus() {
     const record = await coinReservation.read();
     watchCurrent.hidden = true;
-    if (!record?.profile) return "尚未暂存资料，请先点「预约填表」。";
+    if (!record?.selected) return "尚未暂存资料，请先点「预约填表」。";
     const grant = coinReservation.activeTab(record, tab.id, bank);
     if (!grant) {
-      const prefs = record.preferences;
+      const prefs = record.presets[bank] || record.preferences;
+      const who = coinReservation.summary(record.profiles[record.selected]);
+      displayedUntil = record.until;
       if (prefs?.bank === bank && prefs.autoStart && prefs.issue === coinParser.newYear2027.id &&
           coinReservation.isEntryPage(tab.url)) {
         displayedUntil = record.until;
-        watchCurrent.textContent = "本页启用 " + (prefs.kind === "币" ? "22:00 约币" : "22:30 约钞") +
+        watchCurrent.textContent = "本页启用 " + (!prefs.kind ? "币钞通用" : prefs.kind === "币" ? "22:00 约币" : "22:30 约钞") +
           (prefs.autoSms ? " · 请求一次短信" : "");
         watchCurrent.hidden = false;
-        return "本页未启用。可按暂存设置定时进入，或点「填入当前页」仅填表。";
+        return "本页未启用。默认 " + who + "。可在银行页右侧切换预约人。";
       }
-      return "资料已暂存，本页未启用。点击「填入当前页」可单独启用此页。";
+      return "本页未启用。默认 " + who + "。可在银行页右侧选择其他人。";
     }
     const result = await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:coin-fill-status" }, { frameId: 0 });
     const plan = grant.plan;
     const entry = plan && !plan.locked && await checkEntry(plan.kind);
-    const watch = plan && [plan.kind === "币" ? "22:00 约币" : "22:30 约钞",
-      plan.locked ? "已停刷" : Date.now() > plan.at + 3600000 ? "定时已结束" :
+    const watch = plan && [!plan.kind ? "币钞通用" : plan.kind === "币" ? "22:00 约币" : "22:30 约钞",
+      plan.locked ? "已停刷" : plan.paused ? "已暂停" : plan.manual ? "仅刷新" : Date.now() > plan.endAt ? "定时已结束" :
         entry === "waiting" ? "已识别入口，等待按钮开放" : entry ? "已识别入口，到点检查" : "未识别入口，请手动查看",
       plan.sms ? "短信最多一次" : ""].filter(Boolean).join(" · ");
-    return [watch, describe(result), result?.optionStatus].filter(Boolean).join(" ");
+    return [coinReservation.summary(record.profiles[grant.profileId]), watch, describe(result), result?.optionStatus].filter(Boolean).join(" ");
   }
   let started = false;
   const disconnected = "无法连接预约页。若仍在等待页可重新打开，已进入预约请勿刷新。";
@@ -518,19 +520,23 @@ function setupCoinReservation(tab) {
     fill.disabled = watchCurrent.disabled = true;
     try {
       const record = await coinReservation.read();
-      if (!record?.profile) {
+      if (!record?.selected) {
         hint.textContent = "请先在「预约填表」中暂存本人资料。";
         return;
       }
       const existing = coinReservation.activeTab(record, tab.id, bank);
-      const prefs = record.preferences;
-      if (timed && (record.until !== displayedUntil || existing || !prefs?.autoStart || prefs.bank !== bank ||
+      const prefs = record.presets[bank] || record.preferences;
+      if (!existing && record.until !== displayedUntil) {
+        hint.textContent = "预约人已变更，请重新打开弹窗核对。";
+        return;
+      }
+      if (timed && (existing || !prefs?.autoStart || prefs.bank !== bank ||
           !await checkEntry(prefs.kind))) {
         hint.textContent = "设置已变更或未识别到所选品种入口，未启动定时预约。请核对页面。";
         return;
       }
       const preferences = existing?.preferences || (timed ? prefs : { ...prefs, autoStart: false, autoSms: false });
-      if (!existing) await coinReservation.save(record.profile, bank, tab.id, preferences);
+      if (!existing) await coinReservation.save(record.profiles[record.selected], bank, tab.id, preferences);
       watchCurrent.hidden = true;
       await chrome.tabs.sendMessage(tab.id, { type: "quiet-play:coin-fill-start" }, { frameId: 0 });
       hint.textContent = await readStatus();

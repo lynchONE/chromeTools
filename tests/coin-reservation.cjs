@@ -58,7 +58,7 @@ async function testScope() {
   }
   const url = targets.交通银行;
   const sender = { frameId: 0, tab: { id: 7 }, url, origin: new URL(url).origin };
-  const record = { profile, tabs: { 7: { bank: "交通银行", until: Date.now() + 10000 } } };
+  const record = { profiles: { a: { ...profile, gender: "男" } }, tabs: { 7: { profileId: "a", bank: "交通银行", until: Date.now() + 10000 } } };
   global.chrome = { storage: { session: { get: async key => ({ [key]: record }) } } };
   assert.deepEqual((await reservation.requestedFields(sender, ["phone", "unknown"])).values, { phone: profile.phone });
   record.tabs[7].preferences = { bank: "中国工商银行", city: "合肥市", gender: "男", province: "安徽省", outlet: "合肥包河支行营业室", quantity: "10" };
@@ -333,7 +333,8 @@ async function testExtension() {
     await calendar.check("#reserve-start");
     await calendar.check("#reserve-sms");
     await calendar.click("#reservation-save");
-    assert.match(await calendar.innerText("#reservation-status"), /具体品种/);
+    assert.match(await calendar.innerText("#reservation-status"), /选择银行/);
+    assert.equal(await calendar.inputValue("#reserve-kind"), "");
     await calendar.uncheck("#reserve-start");
     assert.equal(await calendar.isChecked("#reserve-sms"), false);
     await calendar.selectOption("#reserve-gender", "女");
@@ -348,11 +349,16 @@ async function testExtension() {
     await calendar.click("#reservation-save");
     assert.match(await calendar.innerText("#reservation-status"), /限额/);
     await calendar.fill("#reserve-quantity", "10");
+    await calendar.fill("#reserve-seconds", "0");
+    await calendar.click("#reservation-save");
+    assert.match(await calendar.innerText("#reservation-status"), /刷新间隔/);
+    await calendar.fill("#reserve-seconds", "7");
     await calendar.click("#reservation-save");
     await calendar.locator("#reservation-status").filter({ hasText: "已暂存" }).waitFor();
     await calendar.click("#reservation-close");
     await calendar.click("#open-reservation");
     assert.equal(await calendar.inputValue("#reserve-outlets"), "合肥包河支行营业室");
+    assert.equal(await calendar.inputValue("#reserve-seconds"), "7");
     const storage = await worker.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
     for (const value of Object.values(profile)) assert.ok(!storage.includes(value));
 

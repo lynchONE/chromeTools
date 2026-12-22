@@ -58,27 +58,36 @@ async function run() {
     context.setDefaultTimeout(8000);
     const calendar = await context.newPage();
     await calendar.goto(new URL("/coin-calendar.html", worker.url()).href);
-    async function open(bank, kind, ms, autoSms = true) {
+    async function waitForPlan(id, check) {
+      const end = Date.now() + 8000;
+      while (Date.now() < end) {
+        const plan = await calendar.evaluate(async id => (await coinReservation.read()).tabs[id]?.plan, id);
+        if (plan && check(plan)) return;
+        await calendar.waitForTimeout(60);
+      }
+      assert.fail("未等到预期的定时预约状态");
+    }
+    async function open(bank, kind, ms, autoSms = true, seconds = 2, noteMs = 60000) {
       const page = await context.newPage();
       page.setDefaultTimeout(6500);
       await page.bringToFront();
-      const id = await worker.evaluate(async ({ kind, ms }) => {
-        coinParser.newYear2027[kind === "币" ? "coinAt" : "noteAt"] = Date.now() + ms;
+      const id = await worker.evaluate(async ({ kind, ms, noteMs }) => {
+        coinParser.newYear2027[kind === "钞" ? "noteAt" : "coinAt"] = Date.now() + ms;
+        if (!kind) coinParser.newYear2027.noteAt = Date.now() + noteMs;
         return (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id;
-      }, { kind, ms });
-      await calendar.evaluate(({ bank, kind, id, autoSms }) => coinReservation.save(
+      }, { kind, ms, noteMs });
+      await calendar.evaluate(({ bank, kind, id, autoSms, seconds }) => coinReservation.save(
         { name: "测试用户", idCard: "99000020000101008X", phone: "13800000000" }, bank, id,
-        { bank, issue: "pbc-2026-31", kind, quantity: "10", autoStart: true, autoSms }), { bank, kind, id, autoSms });
+        { bank, issue: "pbc-2026-31", kind, quantity: "10", autoStart: true, autoSms, seconds }), { bank, kind, id, autoSms, seconds });
       let loads = 0;
       page.on("load", () => loads++);
       await page.goto(entryUrl(bank));
       const plan = () => worker.evaluate(async id => (await coinReservation.read()).tabs[id]?.plan, id);
-      await calendar.waitForFunction(async id => (await coinReservation.read()).tabs[id]?.plan.doc, id,
-        { timeout: 5000, polling: 100 });
+      await waitForPlan(id, plan => plan.doc);
       return { page, id, plan, loads: () => loads, log: () => page.evaluate(() => window.log) };
     }
     const a = await open(icbc, "币", 300);
-    const b = await open(postal, "钞", 2500, false);
+    const b = await open(postal, "钞", 2500, false, 5);
     await b.page.waitForTimeout(400);
     assert.deepEqual(await b.log(), [], "邮储两个按钮提前可见，不能抢先点击");
     assert.equal((await b.plan()).locked, false);
@@ -165,7 +174,7 @@ async function run() {
       await current.goto(entryUrl(bank));
       await calendar.evaluate(async bank => {
         const record = await coinReservation.read();
-        await coinReservation.save(record.profile, "", null, { ...record.preferences, bank, autoStart: true, kind: "币" });
+        await coinReservation.save(record.profiles[record.selected], "", null, { ...record.preferences, bank, autoStart: true, kind: "币" });
       }, bank);
       await current.bringToFront();
       const id = await worker.evaluate(async () => {
@@ -182,10 +191,29 @@ async function run() {
       await popup.locator("#coin-fill-status").filter({ hasText: bank === comm || bank === icbc ? "等待按钮开放" : "已识别入口，到点检查" }).waitFor();
       assert.equal(await worker.evaluate(async id => (await coinReservation.read()).tabs[id].plan.kind, id), "币");
       await current.evaluate(() => history.pushState({}, "", "#next"));
-      await calendar.waitForFunction(async id => (await coinReservation.read()).tabs[id].plan.locked, id);
+      await waitForPlan(id, plan => plan.locked);
       await popup.close();
       await current.close();
     }
+    const generic = await open(abc, "", 4300, false, 1);
+    await generic.page.waitForEvent("load");
+    assert.ok(Date.now() < (await generic.plan()).at, "最后十秒也必须刷新");
+    assert.deepEqual(await generic.log(), []);
+    await waitForPlan(generic.id, plan => plan.locked);
+    await generic.page.waitForTimeout(250);
+    assert.deepEqual(await generic.log(), ["农行币"]);
+    assert.equal((await generic.plan()).resolved, "币");
+    const afterEntry = generic.loads();
+    assert.ok(afterEntry >= 3, "一秒间隔应连续刷新");
+    const both = await open(postal, "", -60000, false, 1, -2000);
+    await waitForPlan(both.id, plan => plan.ambiguous && plan.locked);
+    assert.deepEqual(await both.log(), [], "两种都能预约时不能猜选");
+    const noteOnly = await open(icbc, "", -60000, false, 1, -1000);
+    await waitForPlan(noteOnly.id, plan => plan.resolved === "钞" && plan.locked);
+    await noteOnly.page.waitForTimeout(1400);
+    assert.equal(noteOnly.loads(), 1);
+    assert.equal(both.loads(), 1);
+    assert.equal(generic.loads(), afterEntry, "进入预约后不再刷新");
     assert.deepEqual(errors, []);
     console.log("四行多页计时、分品种进入、等待页刷新、进入停刷、短信去重和单页停止测试通过");
   } finally {

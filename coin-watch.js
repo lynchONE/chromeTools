@@ -117,6 +117,20 @@ globalThis.coinWatch = (() => {
       waiting: waits.size === 1 && !entries.size };
   }
 
+  // 提前展示的按钮不代表已经开约。通用模式只在当前可用入口唯一时自动点击。
+  function findProduct(state, now = Date.now()) {
+    const choices = state.kind ? [state.kind] : ["币", "钞"];
+    const ready = [];
+    let waiting = false;
+    for (const kind of choices) {
+      const result = entry(kind);
+      if (result.button && now >= (kind === "钞" ? state.noteAt : state.at)) ready.push({ kind, button: result.button });
+      else if (result.waiting || result.button) waiting = true;
+    }
+    if (ready.length > 1) return { ambiguous: true };
+    return ready[0] || { waiting };
+  }
+
   function smsButton(phone) {
     if (!visible(phone) || !phone.value) return null;
     const scope = phone.form || phone.closest(".el-form,[role=form]") || document.body;
@@ -136,8 +150,8 @@ globalThis.coinWatch = (() => {
     return choices.length === 1 ? choices[0] : null;
   }
 
-  async function attach(signal, controls, request, optionsReady) {
-    const report = action => chrome.runtime.sendMessage({ type: "quiet-play:coin-watch", action,
+  async function attach(signal, controls, request, optionsReady, profileId) {
+    const report = (action, kind, ambiguous) => chrome.runtime.sendMessage({ type: "quiet-play:coin-watch", action, profileId, kind, ambiguous,
       reloaded: performance.getEntriesByType("navigation")[0]?.type === "reload" }).catch(() => null);
     const original = location.href;
     let frozen = started();
@@ -145,20 +159,28 @@ globalThis.coinWatch = (() => {
     let state;
     let timer, dueAt = Infinity, busy = false, rerun = false;
     const events = { capture: true, signal };
-    function freeze() {
-      if (frozen) return;
+    function freeze(kind, ambiguous = false) {
+      if (frozen || signal.aborted) return;
       frozen = true;
       clearTimeout(timer);
       dueAt = Infinity;
-      if (state) void report("lock");
+      if (state) void report("lock", typeof kind === "string" ? kind : undefined, ambiguous).then(() => coinPanel.sync());
+    }
+    function manualEntry(target) {
+      if (!state || state.kind || !coinReservation.isEntryPage(location.href)) return freeze();
+      const kind = ["币", "钞"].find(key => entry(key).button?.contains(target));
+      if (!frozen) freeze(kind);
+      else if (kind) void report("lock", kind).then(() => coinPanel.sync());
     }
     function interaction(event) {
+      if (coinPanel.owns(event)) return;
       const button = event.target.closest?.(buttons);
       if (button && sendCode.test(text(button)) && event.isTrusted) {
         manualCode = true;
         void report("manual-code");
       }
-      if (button || event.type !== "click" || started()) freeze();
+      if (button && event.type === "click" && event.isTrusted) manualEntry(event.target);
+      else if (button || event.type !== "click" || started()) freeze();
     }
     for (const type of ["input", "change", "submit", "click"]) document.addEventListener(type, interaction, events);
     for (const type of ["hashchange", "popstate", "pagehide"]) window.addEventListener(type, freeze, events);
@@ -169,7 +191,8 @@ globalThis.coinWatch = (() => {
     }
     window.navigation?.addEventListener("navigate", navigate, events);
     document.addEventListener("pointerdown", e => {
-      if (e.target.closest?.(buttons + ",input,select,textarea")) freeze();
+      if (coinPanel.owns(e)) return;
+      if (e.target.closest?.(buttons + ",input,select,textarea")) manualEntry(e.target);
     }, events);
     state = await report("register");
     if (!state || signal.aborted) return;
@@ -211,28 +234,34 @@ globalThis.coinWatch = (() => {
       if (signal.aborted || busy || !coinReservation.bankForUrl(location.href)) return;
       if (started() || location.href !== original) freeze();
       const now = Date.now();
-      if (now < state.at) return later(state.at - now);
-      if (now > state.at + 3600000) return;
+      if (state.paused || (!state.manual && now > state.endAt)) return;
+      const opening = coinReservation.nextOpening(state, now);
+      if (opening) later(opening - now);
       busy = true;
       try {
-        if (frozen) return await sms();
-        const found = entry(state.kind);
+        if (frozen) return now < state.at ? undefined : await sms();
+        const found = findProduct(state, now);
+        if (found.ambiguous) return freeze("", true);
         if (found.button) {
+          if (state.manual) return freeze();
           // 点击前先持久化停刷。按钮在等待授权时消失，也不能再刷新。
-          const ticket = await report("enter");
+          const ticket = await report("enter", found.kind);
           const safe = ticket && !frozen && !signal.aborted && original === location.href &&
-            !started() && entry(state.kind).button === found.button;
+            !started() && findProduct(state).button === found.button;
           freeze();
           if (safe) found.button.click();
           return;
         }
-        if (!found.waiting || state.refreshes >= 4 || now > state.at + 60000) return;
-        const due = state.next || state.at + 1200;
+        if (!found.waiting) return;
+        const due = state.next;
         if (due > now) return later(due - now);
+        if (coinPanel.interacting()) return later(500);
         const ticket = await report("reload");
-        if (!ticket || frozen || signal.aborted || original !== location.href || started()) return freeze();
+        if (frozen || signal.aborted || original !== location.href || started()) return freeze();
+        if (!ticket) return freeze();
         state = ticket;
-        if (!entry(state.kind).waiting) return later(0);
+        // 闹钟、按钮状态和后台回复可能交错。最后一次同步检查必须紧邻刷新。
+        if (coinPanel.interacting() || !findProduct(state).waiting) return later(0);
         // 唯一允许刷新的位置。原文档离开时不把这一次已授权刷新当作用户跳转。
         window.removeEventListener("pagehide", freeze, true);
         window.navigation?.removeEventListener("navigate", navigate, true);
@@ -248,7 +277,7 @@ globalThis.coinWatch = (() => {
     }
     const observer = new MutationObserver(() => {
       if (!frozen && (started() || location.href !== original)) freeze();
-      if (Date.now() >= state.at && (!frozen || state.sms && !manualCode && !state.sent)) later(60);
+      if (!state.paused && (!frozen || state.sms && !manualCode && !state.sent)) later(60);
     });
     observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true,
       attributes: true, attributeFilter: ["disabled", "aria-disabled", "aria-hidden", "class", "style", "hidden", "value", "id"] });
@@ -267,10 +296,10 @@ globalThis.coinWatch = (() => {
     later(0);
     return () => later(100);
   }
-  function inspect(kind) {
-    if (!Object.hasOwn(products, kind) || started()) return "";
-    const result = entry(kind);
-    return result.waiting ? "waiting" : result.button ? "ready" : "";
+  function inspect(kind = "", plan) {
+    if (started() || (kind && !Object.hasOwn(products, kind))) return "";
+    const result = plan ? findProduct(plan) : kind ? entry(kind) : findProduct({ at: 0, noteAt: 0 });
+    return result.ambiguous ? "multiple" : result.waiting ? "waiting" : result.button ? "ready" : "";
   }
-  return { attach, inspect };
+  return { attach, inspect, started };
 })();

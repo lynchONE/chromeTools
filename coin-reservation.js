@@ -15,6 +15,12 @@
     ["中国邮政储蓄银行", "pbank.psbc.com", /^\/perbank\/index\.html\?ZmFxVGFnPXBvc3RDb2lu(?:&|$)/]
   ];
   const banks = [...new Set(rules.map(([bank]) => bank))];
+  const defaultSeconds = 15;
+  const validSeconds = n => Number.isInteger(n) && n >= 1 && n <= 3600;
+  function nextOpening(plan, now = Date.now()) {
+    if (plan.at > now) return plan.at;
+    return !plan.kind && plan.noteAt > now ? plan.noteAt : 0;
+  }
 
   // 只对本期使用已核对过的产品列表地址。其他期次保留银行通用首页。
   function entryUrl(bank, issue) {
@@ -90,14 +96,30 @@
 
   function activeTab(record, tabId, bank) {
     const grant = record?.tabs?.[tabId];
-    return grant && grant.bank === bank && grant.until > Date.now() ? grant : null;
+    return grant && grant.bank === bank && grant.until > Date.now() && record.profiles[grant.profileId] ? grant : null;
+  }
+
+  function senderBank(sender) {
+    const bank = bankForUrl(sender.url);
+    if (!bank || sender.frameId !== 0 || sender.origin !== new URL(sender.url).origin ||
+        !Number.isInteger(sender.tab?.id)) return "";
+    return bank;
   }
 
   function authorized(sender, record) {
-    const bank = bankForUrl(sender.url);
-    if (!bank || sender.frameId !== 0 || sender.origin !== new URL(sender.url).origin ||
-        !Number.isInteger(sender.tab?.id)) return null;
-    return activeTab(record, sender.tab.id, bank);
+    const bank = senderBank(sender);
+    return bank ? activeTab(record, sender.tab.id, bank) : null;
+  }
+
+  function summary(profile) {
+    return profile.name.slice(0, 1) + (profile.name.length > 1 ? "*" : "") +
+      (profile.name.length > 2 ? profile.name.slice(-1) : "") +
+      " · 证件 " + profile.idCard.slice(-4) + " · 手机 " + profile.phone.slice(-4);
+  }
+
+  // 会话存储读回对象键的顺序可能变化，选择器始终按首次添加顺序排列。
+  function people(record) {
+    return Object.entries(record?.profiles || {}).sort((a, b) => a[1].createdAt - b[1].createdAt);
   }
 
   // 扩展页面只发送保存意图。后台串行修改会话，避免两家银行同时写入时互相覆盖。
@@ -116,20 +138,22 @@
     const record = await read();
     const grant = authorized(sender, record);
     if (!grant) return null;
+    const profile = record.profiles[grant.profileId];
     const values = {};
     for (const field of fields) {
-      if (requested.includes(field)) values[field] = record.profile[field];
+      if (requested.includes(field)) values[field] = profile[field];
     }
     if (requested.includes("preferences") && grant.preferences) {
       const prefs = grant.preferences;
       values.preferences = prefs.bank && prefs.bank !== grant.bank
-        ? { gender: prefs.gender, province: prefs.province, city: prefs.city }
-        : prefs;
+        ? { gender: profile.gender, province: prefs.province, city: prefs.city }
+        : { ...prefs, gender: profile.gender, kind: prefs.kind || grant.plan?.resolved || "" };
     }
-    return { values, until: grant.until, scheduled: Boolean(grant.plan) };
+    return { values, until: grant.until, scheduled: Boolean(grant.plan), profileId: grant.profileId };
   }
 
   const api = { banks, bankForUrl, entryUrl, isEntryPage, isQuotaPage, validateProfile, requestedFields, read, save, activeTab, authorized, key,
+    senderBank, summary, people, defaultSeconds, validSeconds, nextOpening, remove: profileId => manage("remove", { profileId }),
     clear: () => manage("clear"), cancel: tabId => manage("cancel", { tabId }) };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.coinReservation = api;

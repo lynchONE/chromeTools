@@ -249,6 +249,14 @@ globalThis.coinOptions = (() => {
   function fill(prefs, attempts) {
     const pending = status => ({ status, ready: false });
     const groups = findControls();
+    // 通用资料跟随银行当前品种，混合余量按「枚」「张」分别读取。
+    if (!prefs.kind) {
+      const current = groups.kind?.find(el => el.type !== "radio" || el.checked);
+      const product = current ? caption(current) : activeProduct();
+      const kind = ["币", "钞"].find(key => matches("kind", product, key));
+      if (groups.kind && !kind) return pending("请在银行网页点选要预约的品种。");
+      if (kind) prefs = { ...prefs, kind };
+    }
     if (prefs.kind && !groups.kind && activeProduct() && !matches("kind", activeProduct(), prefs.kind)) {
       return pending("当前品种与预选不符，请核对后再填写。");
     }
