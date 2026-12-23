@@ -4,6 +4,7 @@ importScripts("coin-store.js", "coin-reservation.js", "coin-watch-service.js");
 importScripts("github-repos-core.js");
 importScripts("update-core.js", "update-service.js");
 importScripts("latency-core.js", "latency-service.js");
+importScripts("pikpak-core.js", "pikpak-service.js");
 
 chrome.storage.local.remove("subtitleSpeechLanguage").catch(() => {});
 
@@ -89,6 +90,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   }
   if (typeof message?.type === "string" && message.type.startsWith("quiet-play:site-checkin-")) {
     return siteCheckinService.handleMessage(message, sender, respond);
+  }
+  if (typeof message?.type === "string" && message.type.startsWith("quiet-play:pikpak-")) {
+    return pikpakService.handleMessage(message, sender, respond);
   }
   if (typeof message?.type === "string" && message.type.startsWith("quiet-play:address-")) {
     if (handleAddressMessage(message, sender, respond)) {

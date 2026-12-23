@@ -2,6 +2,8 @@ const checkbox = document.querySelector("#enabled");
 const adsCheckbox = document.querySelector("#ads-enabled");
 const forumPreviewCheckbox = document.querySelector("#forum-preview-enabled");
 const forumPreviewDesc = document.querySelector("#forum-preview-desc");
+const forumPikpakCheckbox = document.querySelector("#forum-pikpak-enabled");
+const forumPikpakDesc = document.querySelector("#forum-pikpak-desc");
 const siteLabel = document.querySelector("#site");
 const siteDot = document.querySelector("#site-dot");
 const status = document.querySelector("#status");
@@ -608,7 +610,7 @@ async function showSite() {
     document.querySelector("#detail-site").textContent = "当前页不支持本站设置";
     status.textContent = "请先打开要设置的网站，再点扩展图标。";
     // 不可用时不要显示「已开启」，避免误以为本页已生效
-    for (const input of [checkbox, adsCheckbox, forumPreviewCheckbox, document.querySelector("#subtitles-enabled")]) {
+    for (const input of [checkbox, adsCheckbox, forumPreviewCheckbox, forumPikpakCheckbox, document.querySelector("#subtitles-enabled")]) {
       if (!input) continue;
       input.checked = false;
       input.disabled = true;
@@ -650,11 +652,13 @@ async function showSite() {
   }
   const { key, isDefault } = siteSetting(site);
   const fpKey = typeof forumPreviewCore !== "undefined" ? forumPreviewCore.SETTINGS_KEY : "";
-  const settingKeys = fpKey ? [...playbackSettingKeys(site), fpKey] : playbackSettingKeys(site);
-  const [settings, guardAvailable, fpStatus] = await Promise.all([
+  const pkKey = typeof pikpakCore !== "undefined" ? pikpakCore.SETTINGS_KEY : "";
+  const settingKeys = [...playbackSettingKeys(site), fpKey, pkKey].filter(Boolean);
+  const [settings, guardAvailable, fpStatus, pkStatus] = await Promise.all([
     chrome.storage.local.get(settingKeys),
     chrome.tabs.sendMessage(tab.id, "quiet-play:guard-available", { frameId: 0 }).catch(() => null),
-    fpKey ? chrome.tabs.sendMessage(tab.id, { type: "quiet-play:forum-preview-status" }, { frameId: 0 }).catch(() => null) : null
+    fpKey ? chrome.tabs.sendMessage(tab.id, { type: "quiet-play:forum-preview-status" }, { frameId: 0 }).catch(() => null) : null,
+    pkKey ? chrome.tabs.sendMessage(tab.id, { type: "quiet-play:forum-pikpak-status" }, { frameId: 0 }).catch(() => null) : null
   ]);
   checkbox.disabled = guardAvailable === false;
   checkbox.checked = !checkbox.disabled && (settings[key] ?? isDefault);
@@ -688,6 +692,35 @@ async function showSite() {
         showToolStatus("论坛预览设置保存失败，请重试。", { tone: "error" });
       } finally {
         forumPreviewCheckbox.disabled = false;
+      }
+    });
+  }
+  if (forumPikpakCheckbox && typeof pikpakCore !== "undefined") {
+    const pkSettings = pikpakCore.normalizeSettings(settings[pkKey]);
+    forumPikpakCheckbox.checked = pikpakCore.isSiteEnabled(pkSettings, site);
+    forumPikpakCheckbox.disabled = false;
+    if (forumPikpakDesc && pkStatus?.isThreadPage) {
+      const parts = [];
+      if (pkStatus.linkCount > 0) parts.push(`${pkStatus.linkCount} 条磁力/ed2k`);
+      if (pkStatus.torrentCount > 0) parts.push(`${pkStatus.torrentCount} 个种子附件`);
+      forumPikpakDesc.textContent = parts.length
+        ? `当前帖已识别 ${parts.join("、")}，支持原位一键直存 PikPak`
+        : "当前为论坛帖子页，暂未检测到磁力、ed2k 或 .torrent 附件";
+    }
+    forumPikpakCheckbox.addEventListener("change", async () => {
+      const enabled = forumPikpakCheckbox.checked;
+      forumPikpakCheckbox.disabled = true;
+      try {
+        const latestStore = await chrome.storage.local.get(pkKey);
+        const updated = pikpakCore.setSiteEnabled(latestStore[pkKey], site, enabled);
+        await chrome.storage.local.set({ [pkKey]: updated });
+        status.textContent = "";
+        showToolStatus(enabled ? "已为当前网站开启论坛资源转存 PikPak。" : "已为当前网站关闭论坛资源转存 PikPak。");
+      } catch {
+        forumPikpakCheckbox.checked = !enabled;
+        showToolStatus("PikPak 转存设置保存失败，请重试。", { tone: "error" });
+      } finally {
+        forumPikpakCheckbox.disabled = false;
       }
     });
   }
