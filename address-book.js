@@ -3,9 +3,13 @@
   const {
     ADDRESS_PROFILES_KEY,
     ADDRESS_SETTINGS_KEY,
+    ADDRESS_PRESETS_SEEDED_KEY,
     createEmptyProfile,
     normalizeProfile,
     normalizeProfiles,
+    getPresetTemplates,
+    createProfileFromPreset,
+    seedPresetProfiles,
     normalizeSettings,
     hasLangContent,
     formatProfileSummary,
@@ -27,6 +31,7 @@
 
   const profileListEl = el("profile-list");
   const profileCountEl = el("profile-count");
+  const presetListEl = el("preset-list");
   const editorHeadingEl = el("editor-heading");
   const formEl = el("profile-form");
   const toastEl = el("toast");
@@ -97,15 +102,112 @@
     await chrome.storage.local.set({ [ADDRESS_SETTINGS_KEY]: settings });
   }
 
-  /* ===== 渲染左侧档案列表 ===== */
+  /* ===== 渲染左侧档案列表与预设模板 ===== */
+  function renderPresetButtons() {
+    if (!presetListEl) return;
+    const templates = getPresetTemplates();
+    const existingPresetIds = new Set(profiles.map(p => p.presetId).filter(Boolean));
+    const existingIds = new Set(profiles.map(p => p.id));
+    presetListEl.replaceChildren();
+
+    for (const tpl of templates) {
+      const exists = existingPresetIds.has(tpl.presetId) || existingIds.has(tpl.fixedProfileId);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "preset-chip" + (exists ? " is-added" : "");
+      btn.dataset.presetId = tpl.presetId;
+      btn.title = exists
+        ? `${tpl.description}（列表已有此模板，点击可新建副本）`
+        : `点击添加「${tpl.shortTitle}」模板：${tpl.description}`;
+
+      const mark = document.createElement("span");
+      mark.className = "preset-chip-mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = exists ? "✓" : "＋";
+
+      const txt = document.createElement("span");
+      txt.textContent = tpl.shortTitle;
+
+      btn.append(mark, txt);
+      btn.addEventListener("click", () => { void addPresetProfile(tpl.presetId); });
+      presetListEl.append(btn);
+    }
+  }
+
+  async function addPresetProfile(presetId) {
+    const tpl = getPresetTemplates().find(item => item.presetId === presetId);
+    if (!tpl) return;
+    const hasExact = profiles.some(p => p.id === tpl.fixedProfileId || p.presetId === presetId);
+    const created = createProfileFromPreset(presetId, {
+      useFixedId: !hasExact,
+      isDefault: profiles.length === 0,
+      existingProfiles: profiles
+    });
+    if (!created) return;
+    const nextList = [...profiles, created];
+    try {
+      await saveProfilesToStorage(nextList);
+      selectProfile(created.id);
+      showToast(hasExact ? `已基于预设模板新建「${created.label}」` : `已添加预设模板「${created.label}」`);
+    } catch {
+      showToast("添加预设模板失败，请检查浏览器存储权限后重试");
+    }
+  }
+
+  async function restoreAllPresets() {
+    const templates = getPresetTemplates();
+    const nextList = [...profiles];
+    const existingIds = new Set(nextList.map(p => p.id));
+    const existingPresetIds = new Set(nextList.map(p => p.presetId).filter(Boolean));
+    let firstAdded = null;
+    let added = 0;
+
+    for (const tpl of templates) {
+      if (existingIds.has(tpl.fixedProfileId) || existingPresetIds.has(tpl.presetId)) continue;
+      const created = createProfileFromPreset(tpl.presetId, {
+        useFixedId: true,
+        isDefault: nextList.length === 0 && added === 0
+      });
+      if (created) {
+        nextList.push(created);
+        existingIds.add(created.id);
+        existingPresetIds.add(created.presetId);
+        if (!firstAdded) firstAdded = created;
+        added++;
+      }
+    }
+
+    if (!added) {
+      showToast("日本、台湾、美国免税 3 套预设模板均已在列表中");
+      return;
+    }
+
+    try {
+      await saveProfilesToStorage(nextList);
+      if (firstAdded) selectProfile(firstAdded.id);
+      showToast(`已恢复 ${added} 套地区预设模板`);
+    } catch {
+      showToast("恢复预设模板失败，请检查浏览器存储权限后重试");
+    }
+  }
+
   function renderProfileList() {
     profileCountEl.textContent = `${profiles.length} 套`;
     profileListEl.replaceChildren();
+    renderPresetButtons();
 
     if (!profiles.length) {
       const empty = document.createElement("div");
       empty.className = "profile-empty";
-      empty.textContent = "暂无地址。填写表单或粘贴整段地址后即可保存。";
+      const note = document.createElement("p");
+      note.className = "profile-empty-text";
+      note.textContent = "暂无地址。填写表单、粘贴整段地址或载入下方地区预设模板即可使用。";
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.className = "text-link";
+      restoreBtn.textContent = "一键恢复日本 / 台湾 / 美国免税模板";
+      restoreBtn.addEventListener("click", () => { void restoreAllPresets(); });
+      empty.append(note, restoreBtn);
       profileListEl.append(empty);
       return;
     }
@@ -196,9 +298,11 @@
   }
 
   function readProfileFromForm() {
+    const existing = profiles.find(item => item.id === activeId);
     const baseId = draftProfile?.id || activeId || createEmptyProfile().id;
     return normalizeProfile({
       id: baseId,
+      presetId: draftProfile?.presetId || existing?.presetId || "",
       label: el(FIELD_MAP.label).value.trim() || "常用地址",
       isDefault: el(FIELD_MAP.isDefault).checked,
       updatedAt: Date.now(),
@@ -583,8 +687,19 @@
   async function init() {
     bindEvents();
     try {
-      const stored = await chrome.storage.local.get([ADDRESS_PROFILES_KEY, ADDRESS_SETTINGS_KEY]);
-      profiles = normalizeProfiles(stored[ADDRESS_PROFILES_KEY]);
+      await chrome.runtime.sendMessage({ type: "quiet-play:address-ensure-presets" }).catch(() => null);
+      const stored = await chrome.storage.local.get([
+        ADDRESS_PROFILES_KEY,
+        ADDRESS_SETTINGS_KEY,
+        ADDRESS_PRESETS_SEEDED_KEY
+      ]);
+      const seeded = seedPresetProfiles(stored[ADDRESS_PROFILES_KEY], stored[ADDRESS_PRESETS_SEEDED_KEY]);
+      if (seeded.changed) {
+        const patch = { [ADDRESS_PRESETS_SEEDED_KEY]: seeded.seededPresetIds };
+        if (seeded.profilesChanged) patch[ADDRESS_PROFILES_KEY] = seeded.profiles;
+        await chrome.storage.local.set(patch).catch(() => {});
+      }
+      profiles = seeded.profiles;
       settings = normalizeSettings(stored[ADDRESS_SETTINGS_KEY]);
     } catch {
       profiles = [];

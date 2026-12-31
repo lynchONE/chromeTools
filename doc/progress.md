@@ -916,3 +916,11 @@
 - 新增 `pikpak-offscreen.html` 和 `pikpak-receipt.js`。转存时不创建标签页，离屏文档只在本次提交期间使用，登录状态留在网盘域内。网盘通过 Fetch 或 XMLHttpRequest 创建任务时，仅将已受理信号传给隔离脚本。任务仍在排队、运行中或显示「文件已保存至您的 PikPak 云盘」时，帖子即显示绿色「✓ 提交成功」，批量回退合并统计提交数。
 - 隔离 Chromium 使用本地 HTTPS 模拟服务，验证关掉登录页后仍可提交、网页成功弹窗不关闭、任务处于运行中、弹窗延迟与缺失、创建失败及人工验证。通过 `chrome.tabs.onCreated` 和 `chrome.tabs.onActivated` 确认转存期间未新建或切换标签页，未向真实账号创建任务。
 - 修改的 JS/CJS 通过 `node --check`。`tests/pikpak-save.cjs`、`tests/forum-preview.cjs`、`tests/popup-ui.cjs`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs`、`tests/site-checkin.cjs`、`tests/token-extractor.cjs` 均通过。
+
+## 第七十八阶段　地址表单自动填内置日本、台湾、美国免税三套预设模板（v1.27.0）
+
+- 在 `address-core.js` 内置 **日本 · 东京都**（千代田区大手町、`100-0004`、`+81`）、**台湾 · 台北市**（信义区松仁路、`110`、`+886`）与 **美国免税 · 俄勒冈**（波特兰 Oregon / OR 全州 0% 消费税、`97205`、`+1`）三套中英文双语预设模板，并提供幂等预置函数 `seedPresetProfiles` 与副本生成函数 `createProfileFromPreset`。
+- 补充日本 47 都道府县（`JP_PREFECTURES`）与台湾 22 县市（`TW_REGIONS`）双语词典、台湾与日本国家别名及轻量简繁/日文异体汉字归一化，增强日文表单（都道府県、市区町村、番地、建物名、郵便番号，自动排除フリガナ假名框）与台湾繁体表单（縣市、鄉鎮市區、郵遞區號、詳細地址、樓層）的字段分类、下拉框跨语言匹配与整段粘贴解析，同时修复英文模式 `city === province` 时的重复拼接。
+- 在 `background.js` 与 `address-service.js` 中接入单飞（single-flight）后台预置逻辑：新安装或升级后自动将缺失预设模板写入本地存储（不覆盖老用户既有地址和默认选择，用户删除后不会强制恢复，且按固定 ID 去重防止竞态重复）。
+- 在智能地址簿（`address-book.html`/`js`/`css`）左侧栏新增「地区预设模板」快捷按钮组（未添加时一键恢复、已添加时一键基于模板新建副本），并在地址簿与扩展弹窗（`popup.html`/`popup-address.js`/`popup.css`）空状态提供一键恢复三套模板入口与跨页面存储实时同步。
+- 扩展版本由 v1.26.0 递增至 v1.27.0（同步更新 `manifest.json` 与 `popup.html`），固定公钥与权限不变。修改的 JS/CJS 均通过 `node --check`，`tests/address-autofill.cjs`（含隔离 Chromium 浏览器集成测试，覆盖自动预置、删除不复活、恢复与新建副本及美/日/台三类模拟表单真实填表与撤销）、`tests/popup-ui.cjs`、`tests/extension-update.cjs`、`tests/fixed-id-path.cjs` 与 `tests/token-extractor.cjs` 全部通过。

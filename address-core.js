@@ -2,6 +2,7 @@
 ((root) => {
   const ADDRESS_PROFILES_KEY = "quiet-play:address-profiles";
   const ADDRESS_SETTINGS_KEY = "quiet-play:address-settings";
+  const ADDRESS_PRESETS_SEEDED_KEY = "quiet-play:address-presets-seeded";
 
   const DEFAULT_ADDRESS_SETTINGS = {
     enabled: true,
@@ -49,9 +50,9 @@
     { code: "US", alpha3: "USA", dial: "+1", zh: "美国", zhAliases: ["美利坚合众国"], en: "United States", enAliases: ["United States of America", "U.S.", "U.S.A.", "USA", "America"] },
     { code: "HK", alpha3: "HKG", dial: "+852", zh: "中国香港", zhAliases: ["香港", "香港特别行政区"], en: "Hong Kong", enAliases: ["Hong Kong SAR", "Hong Kong, China", "Hong Kong SAR China"] },
     { code: "MO", alpha3: "MAC", dial: "+853", zh: "中国澳门", zhAliases: ["澳门", "澳门特别行政区"], en: "Macao", enAliases: ["Macau", "Macao SAR", "Macau SAR"] },
-    { code: "TW", alpha3: "TWN", dial: "+886", zh: "中国台湾", zhAliases: ["台湾", "台湾省"], en: "Taiwan", enAliases: ["Taiwan, China", "Taiwan Province of China", "Chinese Taipei"] },
+    { code: "TW", alpha3: "TWN", dial: "+886", zh: "中国台湾", zhAliases: ["台湾", "台湾省", "台灣", "臺灣", "台灣省", "中國台灣", "中國臺灣", "中华台北", "中華台北"], en: "Taiwan", enAliases: ["Taiwan, China", "Taiwan Province of China", "Taiwan, Province of China", "Chinese Taipei", "Taiwan (Province of China)", "Taiwan, R.O.C."] },
     { code: "GB", alpha3: "GBR", dial: "+44", zh: "英国", zhAliases: ["大不列颠", "联合王国"], en: "United Kingdom", enAliases: ["UK", "U.K.", "Great Britain", "Britain", "England"] },
-    { code: "JP", alpha3: "JPN", dial: "+81", zh: "日本", zhAliases: [], en: "Japan", enAliases: ["Nippon"] },
+    { code: "JP", alpha3: "JPN", dial: "+81", zh: "日本", zhAliases: ["日本国", "日本國"], en: "Japan", enAliases: ["Nippon", "Nihon"] },
     { code: "CA", alpha3: "CAN", dial: "+1", zh: "加拿大", zhAliases: [], en: "Canada", enAliases: [] },
     { code: "AU", alpha3: "AUS", dial: "+61", zh: "澳大利亚", zhAliases: ["澳洲"], en: "Australia", enAliases: [] },
     { code: "SG", alpha3: "SGP", dial: "+65", zh: "新加坡", zhAliases: [], en: "Singapore", enAliases: [] },
@@ -160,6 +161,216 @@
     { code: "WY", en: "Wyoming", zh: "怀俄明州" }
   ];
 
+  /* ===== 日本 47 都道府县中/日/英对照 ===== */
+  const JP_PREFECTURES = [
+    { code: "JP-01", zh: "北海道", ja: "北海道", shortZh: "北海道", en: "Hokkaido", enAliases: ["Hokkaido Prefecture"] },
+    { code: "JP-02", zh: "青森县", ja: "青森県", shortZh: "青森", en: "Aomori", enAliases: ["Aomori-ken", "Aomori Prefecture"] },
+    { code: "JP-03", zh: "岩手县", ja: "岩手県", shortZh: "岩手", en: "Iwate", enAliases: ["Iwate-ken", "Iwate Prefecture"] },
+    { code: "JP-04", zh: "宫城县", ja: "宮城県", shortZh: "宫城", en: "Miyagi", enAliases: ["Miyagi-ken", "Miyagi Prefecture"] },
+    { code: "JP-05", zh: "秋田县", ja: "秋田県", shortZh: "秋田", en: "Akita", enAliases: ["Akita-ken", "Akita Prefecture"] },
+    { code: "JP-06", zh: "山形县", ja: "山形県", shortZh: "山形", en: "Yamagata", enAliases: ["Yamagata-ken", "Yamagata Prefecture"] },
+    { code: "JP-07", zh: "福岛县", ja: "福島県", shortZh: "福岛", en: "Fukushima", enAliases: ["Fukushima-ken", "Fukushima Prefecture"] },
+    { code: "JP-08", zh: "茨城县", ja: "茨城県", shortZh: "茨城", en: "Ibaraki", enAliases: ["Ibaraki-ken", "Ibaraki Prefecture"] },
+    { code: "JP-09", zh: "栃木县", ja: "栃木県", shortZh: "栃木", en: "Tochigi", enAliases: ["Tochigi-ken", "Tochigi Prefecture"] },
+    { code: "JP-10", zh: "群马县", ja: "群馬県", shortZh: "群马", en: "Gunma", enAliases: ["Gunma-ken", "Gunma Prefecture"] },
+    { code: "JP-11", zh: "埼玉县", ja: "埼玉県", shortZh: "埼玉", en: "Saitama", enAliases: ["Saitama-ken", "Saitama Prefecture"] },
+    { code: "JP-12", zh: "千叶县", ja: "千葉県", shortZh: "千叶", en: "Chiba", enAliases: ["Chiba-ken", "Chiba Prefecture"] },
+    { code: "JP-13", zh: "东京都", ja: "東京都", shortZh: "东京", en: "Tokyo", enAliases: ["Tokyo-to", "Tokyo Prefecture", "Tokyo Metropolis"] },
+    { code: "JP-14", zh: "神奈川县", ja: "神奈川県", shortZh: "神奈川", en: "Kanagawa", enAliases: ["Kanagawa-ken", "Kanagawa Prefecture"] },
+    { code: "JP-15", zh: "新潟县", ja: "新潟県", shortZh: "新潟", en: "Niigata", enAliases: ["Niigata-ken", "Niigata Prefecture"] },
+    { code: "JP-16", zh: "富山县", ja: "富山県", shortZh: "富山", en: "Toyama", enAliases: ["Toyama-ken", "Toyama Prefecture"] },
+    { code: "JP-17", zh: "石川县", ja: "石川県", shortZh: "石川", en: "Ishikawa", enAliases: ["Ishikawa-ken", "Ishikawa Prefecture"] },
+    { code: "JP-18", zh: "福井县", ja: "福井県", shortZh: "福井", en: "Fukui", enAliases: ["Fukui-ken", "Fukui Prefecture"] },
+    { code: "JP-19", zh: "山梨县", ja: "山梨県", shortZh: "山梨", en: "Yamanashi", enAliases: ["Yamanashi-ken", "Yamanashi Prefecture"] },
+    { code: "JP-20", zh: "长野县", ja: "長野県", shortZh: "长野", en: "Nagano", enAliases: ["Nagano-ken", "Nagano Prefecture"] },
+    { code: "JP-21", zh: "岐阜县", ja: "岐阜県", shortZh: "岐阜", en: "Gifu", enAliases: ["Gifu-ken", "Gifu Prefecture"] },
+    { code: "JP-22", zh: "静冈县", ja: "静岡県", shortZh: "静冈", en: "Shizuoka", enAliases: ["Shizuoka-ken", "Shizuoka Prefecture"] },
+    { code: "JP-23", zh: "爱知县", ja: "愛知県", shortZh: "爱知", en: "Aichi", enAliases: ["Aichi-ken", "Aichi Prefecture"] },
+    { code: "JP-24", zh: "三重县", ja: "三重県", shortZh: "三重", en: "Mie", enAliases: ["Mie-ken", "Mie Prefecture"] },
+    { code: "JP-25", zh: "滋贺县", ja: "滋賀県", shortZh: "滋贺", en: "Shiga", enAliases: ["Shiga-ken", "Shiga Prefecture"] },
+    { code: "JP-26", zh: "京都府", ja: "京都府", shortZh: "京都", en: "Kyoto", enAliases: ["Kyoto-fu", "Kyoto Prefecture"] },
+    { code: "JP-27", zh: "大阪府", ja: "大阪府", shortZh: "大阪", en: "Osaka", enAliases: ["Osaka-fu", "Osaka Prefecture"] },
+    { code: "JP-28", zh: "兵库县", ja: "兵庫県", shortZh: "兵库", en: "Hyogo", enAliases: ["Hyogo-ken", "Hyogo Prefecture"] },
+    { code: "JP-29", zh: "奈良县", ja: "奈良県", shortZh: "奈良", en: "Nara", enAliases: ["Nara-ken", "Nara Prefecture"] },
+    { code: "JP-30", zh: "和歌山县", ja: "和歌山県", shortZh: "和歌山", en: "Wakayama", enAliases: ["Wakayama-ken", "Wakayama Prefecture"] },
+    { code: "JP-31", zh: "鸟取县", ja: "鳥取県", shortZh: "鸟取", en: "Tottori", enAliases: ["Tottori-ken", "Tottori Prefecture"] },
+    { code: "JP-32", zh: "岛根县", ja: "島根県", shortZh: "岛根", en: "Shimane", enAliases: ["Shimane-ken", "Shimane Prefecture"] },
+    { code: "JP-33", zh: "冈山县", ja: "岡山県", shortZh: "冈山", en: "Okayama", enAliases: ["Okayama-ken", "Okayama Prefecture"] },
+    { code: "JP-34", zh: "广岛县", ja: "広島県", shortZh: "广岛", en: "Hiroshima", enAliases: ["Hiroshima-ken", "Hiroshima Prefecture"] },
+    { code: "JP-35", zh: "山口县", ja: "山口県", shortZh: "山口", en: "Yamaguchi", enAliases: ["Yamaguchi-ken", "Yamaguchi Prefecture"] },
+    { code: "JP-36", zh: "德岛县", ja: "徳島県", shortZh: "德岛", en: "Tokushima", enAliases: ["Tokushima-ken", "Tokushima Prefecture"] },
+    { code: "JP-37", zh: "香川县", ja: "香川県", shortZh: "香川", en: "Kagawa", enAliases: ["Kagawa-ken", "Kagawa Prefecture"] },
+    { code: "JP-38", zh: "爱媛县", ja: "愛媛県", shortZh: "爱媛", en: "Ehime", enAliases: ["Ehime-ken", "Ehime Prefecture"] },
+    { code: "JP-39", zh: "高知县", ja: "高知県", shortZh: "高知", en: "Kochi", enAliases: ["Kochi-ken", "Kochi Prefecture"] },
+    { code: "JP-40", zh: "福冈县", ja: "福岡県", shortZh: "福冈", en: "Fukuoka", enAliases: ["Fukuoka-ken", "Fukuoka Prefecture"] },
+    { code: "JP-41", zh: "佐贺县", ja: "佐賀県", shortZh: "佐贺", en: "Saga", enAliases: ["Saga-ken", "Saga Prefecture"] },
+    { code: "JP-42", zh: "长崎县", ja: "長崎県", shortZh: "长崎", en: "Nagasaki", enAliases: ["Nagasaki-ken", "Nagasaki Prefecture"] },
+    { code: "JP-43", zh: "熊本县", ja: "熊本県", shortZh: "熊本", en: "Kumamoto", enAliases: ["Kumamoto-ken", "Kumamoto Prefecture"] },
+    { code: "JP-44", zh: "大分县", ja: "大分県", shortZh: "大分", en: "Oita", enAliases: ["Oita-ken", "Oita Prefecture"] },
+    { code: "JP-45", zh: "宫崎县", ja: "宮崎県", shortZh: "宫崎", en: "Miyazaki", enAliases: ["Miyazaki-ken", "Miyazaki Prefecture"] },
+    { code: "JP-46", zh: "鹿儿岛县", ja: "鹿児島県", shortZh: "鹿儿岛", en: "Kagoshima", enAliases: ["Kagoshima-ken", "Kagoshima Prefecture"] },
+    { code: "JP-47", zh: "冲绳县", ja: "沖縄県", shortZh: "冲绳", en: "Okinawa", enAliases: ["Okinawa-ken", "Okinawa Prefecture"] }
+  ];
+
+  /* ===== 中国台湾 22 县市中/繁/英对照 ===== */
+  const TW_REGIONS = [
+    { code: "TW-TPE", zh: "台北市", tradZh: "臺北市", shortZh: "台北", en: "Taipei", enAliases: ["Taipei City"], isMunicipality: true },
+    { code: "TW-NWT", zh: "新北市", tradZh: "新北市", shortZh: "新北", en: "New Taipei", enAliases: ["New Taipei City"], isMunicipality: true },
+    { code: "TW-TAO", zh: "桃园市", tradZh: "桃園市", shortZh: "桃园", en: "Taoyuan", enAliases: ["Taoyuan City"], isMunicipality: true },
+    { code: "TW-TXG", zh: "台中市", tradZh: "臺中市", shortZh: "台中", en: "Taichung", enAliases: ["Taichung City"], isMunicipality: true },
+    { code: "TW-TNN", zh: "台南市", tradZh: "臺南市", shortZh: "台南", en: "Tainan", enAliases: ["Tainan City"], isMunicipality: true },
+    { code: "TW-KHH", zh: "高雄市", tradZh: "高雄市", shortZh: "高雄", en: "Kaohsiung", enAliases: ["Kaohsiung City"], isMunicipality: true },
+    { code: "TW-KEE", zh: "基隆市", tradZh: "基隆市", shortZh: "基隆", en: "Keelung", enAliases: ["Keelung City"], isMunicipality: true },
+    { code: "TW-HSZ", zh: "新竹市", tradZh: "新竹市", shortZh: "新竹市", en: "Hsinchu City", enAliases: ["Hsinchu"], isMunicipality: true },
+    { code: "TW-CYI", zh: "嘉义市", tradZh: "嘉義市", shortZh: "嘉义市", en: "Chiayi City", enAliases: ["Chiayi"], isMunicipality: true },
+    { code: "TW-HSQ", zh: "新竹县", tradZh: "新竹縣", shortZh: "新竹", en: "Hsinchu County", enAliases: ["Hsinchu"] },
+    { code: "TW-MIA", zh: "苗栗县", tradZh: "苗栗縣", shortZh: "苗栗", en: "Miaoli", enAliases: ["Miaoli County"] },
+    { code: "TW-CHA", zh: "彰化县", tradZh: "彰化縣", shortZh: "彰化", en: "Changhua", enAliases: ["Changhua County"] },
+    { code: "TW-NAN", zh: "南投县", tradZh: "南投縣", shortZh: "南投", en: "Nantou", enAliases: ["Nantou County"] },
+    { code: "TW-YUN", zh: "云林县", tradZh: "雲林縣", shortZh: "云林", en: "Yunlin", enAliases: ["Yunlin County"] },
+    { code: "TW-CYQ", zh: "嘉义县", tradZh: "嘉義縣", shortZh: "嘉义", en: "Chiayi County", enAliases: ["Chiayi"] },
+    { code: "TW-PIF", zh: "屏东县", tradZh: "屏東縣", shortZh: "屏东", en: "Pingtung", enAliases: ["Pingtung County"] },
+    { code: "TW-ILA", zh: "宜兰县", tradZh: "宜蘭縣", shortZh: "宜兰", en: "Yilan", enAliases: ["Yilan County"] },
+    { code: "TW-HUA", zh: "花莲县", tradZh: "花蓮縣", shortZh: "花莲", en: "Hualien", enAliases: ["Hualien County"] },
+    { code: "TW-TTT", zh: "台东县", tradZh: "臺東縣", shortZh: "台东", en: "Taitung", enAliases: ["Taitung County"] },
+    { code: "TW-PEN", zh: "澎湖县", tradZh: "澎湖縣", shortZh: "澎湖", en: "Penghu", enAliases: ["Penghu County"] },
+    { code: "TW-KIN", zh: "金门县", tradZh: "金門縣", shortZh: "金门", en: "Kinmen", enAliases: ["Kinmen County"] },
+    { code: "TW-LIE", zh: "连江县", tradZh: "連江縣", shortZh: "连江", en: "Lienchiang", enAliases: ["Lienchiang County", "Matsu"] }
+  ];
+
+  /* ===== 内置三套地区预设模板（日本、台湾、美国免税州） ===== */
+  const PRESET_ADDRESS_TEMPLATES = [
+    {
+      presetId: "jp-tokyo",
+      fixedProfileId: "preset_jp_tokyo",
+      shortTitle: "日本 · 东京",
+      badge: "JP",
+      description: "东京都千代田区标准双语地址，邮编 100-0004，可按需修改姓名、邮箱与电话",
+      profile: {
+        label: "日本 · 东京都",
+        phoneCountryCode: "+81",
+        phone: "03-5555-0192",
+        email: "",
+        postalCode: "100-0004",
+        zh: {
+          fullName: "佐藤健二",
+          lastName: "佐藤",
+          firstName: "健二",
+          company: "",
+          country: "日本",
+          province: "东京都",
+          city: "千代田区",
+          district: "",
+          street1: "大手町1-6-1",
+          street2: "302室"
+        },
+        en: {
+          fullName: "Kenji Sato",
+          firstName: "Kenji",
+          lastName: "Sato",
+          company: "",
+          country: "Japan",
+          province: "Tokyo",
+          city: "Chiyoda-ku",
+          district: "",
+          street1: "1-6-1 Otemachi",
+          street2: "Room 302"
+        }
+      }
+    },
+    {
+      presetId: "tw-taipei",
+      fixedProfileId: "preset_tw_taipei",
+      shortTitle: "台湾 · 台北",
+      badge: "TW",
+      description: "台北市信义区标准双语地址，邮编 110，可按需修改姓名、邮箱与电话",
+      profile: {
+        label: "台湾 · 台北市",
+        phoneCountryCode: "+886",
+        phone: "0900-555-123",
+        email: "",
+        postalCode: "110",
+        zh: {
+          fullName: "林志明",
+          lastName: "林",
+          firstName: "志明",
+          company: "",
+          country: "中国台湾",
+          province: "台北市",
+          city: "台北市",
+          district: "信义区",
+          street1: "松仁路100号",
+          street2: "6楼"
+        },
+        en: {
+          fullName: "Zhiming Lin",
+          firstName: "Zhiming",
+          lastName: "Lin",
+          company: "",
+          country: "Taiwan",
+          province: "Taipei",
+          city: "Taipei",
+          district: "Xinyi District",
+          street1: "No. 100, Songren Rd.",
+          street2: "6F"
+        }
+      }
+    },
+    {
+      presetId: "us-tax-free",
+      fixedProfileId: "preset_us_tax_free",
+      shortTitle: "美国免税 · 俄勒冈",
+      badge: "US 0%税",
+      description: "美国俄勒冈州（OR）全州 0% 消费税地址，邮编 97205，可按需修改姓名、邮箱与电话",
+      profile: {
+        label: "美国免税 · 俄勒冈",
+        phoneCountryCode: "+1",
+        phone: "503-555-0148",
+        email: "",
+        postalCode: "97205",
+        zh: {
+          fullName: "陈明",
+          lastName: "陈",
+          firstName: "明",
+          company: "",
+          country: "美国",
+          province: "俄勒冈州",
+          city: "波特兰",
+          district: "",
+          street1: "1000 SW Broadway",
+          street2: "Suite 400"
+        },
+        en: {
+          fullName: "Alex Chen",
+          firstName: "Alex",
+          lastName: "Chen",
+          company: "",
+          country: "United States",
+          province: "Oregon",
+          city: "Portland",
+          district: "",
+          street1: "1000 SW Broadway",
+          street2: "Suite 400"
+        }
+      }
+    }
+  ];
+
+  const CJK_EQUIV_MAP = {
+    "東": "东", "臺": "台", "灣": "湾", "國": "国", "區": "区", "縣": "县", "県": "县",
+    "義": "义", "門": "门", "廣": "广", "島": "岛", "岡": "冈", "愛": "爱", "濱": "滨",
+    "澤": "泽", "靜": "静", "長": "长", "華": "华", "陽": "阳", "萬": "万", "龍": "龙",
+    "雲": "云", "關": "关", "馬": "马", "慶": "庆", "漢": "汉", "濟": "济", "鄭": "郑",
+    "遼": "辽", "寧": "宁", "蘇": "苏", "陝": "陕", "烏": "乌", "魯": "鲁", "齊": "齐",
+    "園": "园", "蓮": "莲", "蘭": "兰", "頭": "头", "號": "号", "樓": "楼", "宮": "宫",
+    "葉": "叶", "賀": "贺", "庫": "库", "鳥": "鸟", "德": "德", "兒": "儿", "沖": "冲",
+    "縄": "绳", "繩": "绳", "鄉": "乡", "鎮": "镇", "連": "连", "屏": "屏", "內": "内"
+  };
+
+  function toSimplifiedCjk(str) {
+    return String(str ?? "").replace(/[\u4e00-\u9fff]/g, ch => CJK_EQUIV_MAP[ch] || ch);
+  }
+
   const COMPOUND_SURNAMES = new Set([
     "欧阳", "司马", "上官", "诸葛", "东方", "司徒", "皇甫", "慕容",
     "夏侯", "令狐", "公孙", "宇文", "长孙", "端木", "轩辕", "南宫",
@@ -171,11 +382,11 @@
   }
 
   function normKey(val) {
-    return cleanStr(val).toLowerCase().replace(/[.,'"()（）\-\s_]/g, "");
+    return toSimplifiedCjk(cleanStr(val)).toLowerCase().replace(/[.,'"()（）\-\s_]/g, "");
   }
 
   function stripCnRegionSuffix(val) {
-    return cleanStr(val).replace(/(特别行政区|壮族自治区|维吾尔自治区|回族自治区|自治区|省|市|地区|自治州|盟|区|县|旗)$/, "");
+    return toSimplifiedCjk(cleanStr(val)).replace(/(特别行政区|壮族自治区|维吾尔自治区|回族自治区|自治区|省|市|地区|自治州|盟|区|县|旗|都|府|道|乡|镇)$/, "");
   }
 
   /* ===== 地理名称查找与中英互译 ===== */
@@ -220,15 +431,53 @@
     return null;
   }
 
+  function findJpPrefecture(raw) {
+    const cleaned = cleanStr(raw);
+    if (!cleaned) return null;
+    const key = normKey(cleaned);
+    const stripped = normKey(stripCnRegionSuffix(cleaned));
+    const upper = cleaned.toUpperCase();
+    for (const pref of JP_PREFECTURES) {
+      if (upper === pref.code) return pref;
+      if (normKey(pref.zh) === key || normKey(pref.ja) === key || normKey(pref.shortZh) === key) return pref;
+      if (stripped && stripped.length >= 2 && normKey(pref.shortZh) === stripped) return pref;
+      if (normKey(pref.en) === key) return pref;
+      if (pref.enAliases.some(a => normKey(a) === key)) return pref;
+    }
+    return null;
+  }
+
+  function findTwRegion(raw) {
+    const cleaned = cleanStr(raw);
+    if (!cleaned) return null;
+    const key = normKey(cleaned);
+    const stripped = normKey(stripCnRegionSuffix(cleaned));
+    const upper = cleaned.toUpperCase();
+    for (const reg of TW_REGIONS) {
+      if (upper === reg.code || (upper.length === 3 && upper === reg.code.slice(3))) return reg;
+      if (normKey(reg.zh) === key || normKey(reg.tradZh) === key || normKey(reg.shortZh) === key) return reg;
+      if (stripped && stripped.length >= 2 && normKey(reg.shortZh) === stripped) return reg;
+      if (normKey(reg.en) === key) return reg;
+      if (reg.enAliases.some(a => normKey(a) === key)) return reg;
+    }
+    return null;
+  }
+
   function findRegion(raw, countryCode) {
     const cc = cleanStr(countryCode).toUpperCase();
     if (cc === "US" || cc === "USA") {
-      return findUsState(raw) || findCnProvince(raw);
+      return findUsState(raw) || findCnProvince(raw) || findJpPrefecture(raw) || findTwRegion(raw);
+    }
+    if (cc === "JP" || cc === "JPN") {
+      return findJpPrefecture(raw) || findCnProvince(raw) || findUsState(raw) || findTwRegion(raw);
+    }
+    if (cc === "TW" || cc === "TWN") {
+      return findTwRegion(raw) || findCnProvince(raw) || findUsState(raw) || findJpPrefecture(raw);
     }
     if (cc === "CN" || cc === "CHN") {
-      return findCnProvince(raw) || findUsState(raw);
+      return findCnProvince(raw) || findTwRegion(raw) || findUsState(raw) || findJpPrefecture(raw);
     }
-    return findCnProvince(raw) || findUsState(raw);
+    return findCnProvince(raw) || findUsState(raw) || findJpPrefecture(raw) || findTwRegion(raw);
   }
 
   function translateCountry(raw, targetLang) {
@@ -355,6 +604,7 @@
     return {
       id: cleanStr(src.id) || base.id,
       label: cleanStr(src.label) || "常用地址",
+      presetId: cleanStr(src.presetId),
       isDefault: Boolean(src.isDefault),
       updatedAt: Number(src.updatedAt) || Date.now(),
       phone: cleanStr(src.phone),
@@ -368,7 +618,15 @@
 
   function normalizeProfiles(list) {
     if (!Array.isArray(list)) return [];
-    const out = list.filter(Boolean).map(normalizeProfile);
+    const seenIds = new Set();
+    const out = [];
+    for (const raw of list) {
+      if (!raw) continue;
+      const item = normalizeProfile(raw);
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      out.push(item);
+    }
     if (out.length && !out.some(p => p.isDefault)) {
       out[0].isDefault = true;
     }
@@ -380,6 +638,88 @@
       }
     }
     return out;
+  }
+
+  function getPresetTemplates() {
+    return PRESET_ADDRESS_TEMPLATES.map(tpl => ({
+      presetId: tpl.presetId,
+      fixedProfileId: tpl.fixedProfileId,
+      shortTitle: tpl.shortTitle,
+      badge: tpl.badge,
+      description: tpl.description,
+      profile: normalizeProfile({
+        ...tpl.profile,
+        id: tpl.fixedProfileId,
+        presetId: tpl.presetId,
+        isDefault: false,
+        zh: { ...tpl.profile.zh },
+        en: { ...tpl.profile.en }
+      })
+    }));
+  }
+
+  function createProfileFromPreset(presetId, { useFixedId = false, isDefault = false, existingProfiles = [] } = {}) {
+    const tpl = PRESET_ADDRESS_TEMPLATES.find(item => item.presetId === presetId);
+    if (!tpl) return null;
+    let label = tpl.profile.label;
+    if (!useFixedId && Array.isArray(existingProfiles) && existingProfiles.length) {
+      const existingLabels = new Set(existingProfiles.map(p => cleanStr(p?.label)));
+      if (existingLabels.has(label)) {
+        let seq = 2;
+        while (existingLabels.has(`${label} ${seq}`)) seq++;
+        label = `${label} ${seq}`;
+      }
+    }
+    return normalizeProfile({
+      ...tpl.profile,
+      id: useFixedId ? tpl.fixedProfileId : createEmptyProfile(label).id,
+      label,
+      presetId: tpl.presetId,
+      isDefault: Boolean(isDefault),
+      updatedAt: Date.now(),
+      zh: { ...tpl.profile.zh },
+      en: { ...tpl.profile.en }
+    });
+  }
+
+  function seedPresetProfiles(existingProfiles, seededPresetIds) {
+    const current = normalizeProfiles(existingProfiles);
+    const seededSet = new Set(
+      Array.isArray(seededPresetIds) ? seededPresetIds.map(cleanStr).filter(Boolean) : []
+    );
+    const existingIds = new Set(current.map(p => p.id));
+    const existingPresetIds = new Set(current.map(p => p.presetId).filter(Boolean));
+
+    const toAppend = [];
+    let seededChanged = false;
+
+    for (const tpl of PRESET_ADDRESS_TEMPLATES) {
+      if (seededSet.has(tpl.presetId)) continue;
+      seededSet.add(tpl.presetId);
+      seededChanged = true;
+
+      if (existingIds.has(tpl.fixedProfileId) || existingPresetIds.has(tpl.presetId)) {
+        continue;
+      }
+      const created = createProfileFromPreset(tpl.presetId, {
+        useFixedId: true,
+        isDefault: current.length === 0 && toAppend.length === 0
+      });
+      if (created) {
+        toAppend.push(created);
+        existingIds.add(created.id);
+        existingPresetIds.add(created.presetId);
+      }
+    }
+
+    const merged = toAppend.length ? normalizeProfiles([...current, ...toAppend]) : current;
+    return {
+      changed: toAppend.length > 0 || seededChanged,
+      profilesChanged: toAppend.length > 0,
+      addedCount: toAppend.length,
+      profiles: merged,
+      seededPresetIds: [...seededSet]
+    };
   }
 
   function normalizeSettings(raw) {
@@ -420,7 +760,7 @@
     if (block.fullName) parts.push(block.fullName);
     if (p.phone) parts.push(p.phone);
     const addr = useEn
-      ? [block.street1, block.city, block.province, p.postalCode].filter(Boolean).join(", ")
+      ? [block.street1, block.city, block.province && block.province !== block.city ? block.province : "", p.postalCode].filter(Boolean).join(", ")
       : [block.province, block.city && block.city !== block.province ? block.city : "", block.district, block.street1].filter(Boolean).join("");
     if (addr) parts.push(addr);
     return parts.join(" · ") || "尚未填写地址详情";
@@ -799,6 +1139,29 @@
         continue;
       }
 
+      // 日式 "Tokyo 100-0004"
+      const jpPrefZip = tok.match(/^([A-Za-z\s-]{3,28}?)\s+(\d{3}-\d{4})$/);
+      if (jpPrefZip && findJpPrefecture(jpPrefZip[1])) {
+        const pref = findJpPrefecture(jpPrefZip[1]);
+        out.en.province = pref.en;
+        out.postalCode = jpPrefZip[2];
+        if (!out.en.country) out.en.country = "Japan";
+        tokens.splice(i, 1);
+        continue;
+      }
+
+      // 台湾 "Taipei 110" / "Taipei City 11049"
+      const twRegZip = tok.match(/^([A-Za-z\s]{4,24}?)\s+(\d{3}(?:\d{2})?)$/);
+      if (twRegZip && findTwRegion(twRegZip[1])) {
+        const reg = findTwRegion(twRegZip[1]);
+        out.en.province = reg.en;
+        if (reg.isMunicipality && !out.en.city) out.en.city = reg.en;
+        out.postalCode = twRegZip[2];
+        if (!out.en.country) out.en.country = "Taiwan";
+        tokens.splice(i, 1);
+        continue;
+      }
+
       // 纯邮编段（美/英/加/中/日）
       if (!out.postalCode && /^(?:\d{5}(?:-\d{4})?|\d{6}|\d{3}-\d{4}|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}|[A-Z]\d[A-Z]\s?\d[A-Z]\d)$/i.test(tok)) {
         out.postalCode = tok.toUpperCase();
@@ -806,7 +1169,7 @@
         continue;
       }
 
-      // 独立州/省段
+      // 独立州/省/都道府县/台湾县市段
       if (!out.en.province) {
         const st = findUsState(tok);
         if (st && (tok.length > 2 || i >= tokens.length - 2)) {
@@ -818,6 +1181,21 @@
             tokens.splice(i - 1, 1);
             i--;
           }
+          continue;
+        }
+        const jp = findJpPrefecture(tok);
+        if (jp && tok.length > 2) {
+          out.en.province = jp.en;
+          if (!out.en.country) out.en.country = "Japan";
+          tokens.splice(i, 1);
+          continue;
+        }
+        const tw = findTwRegion(tok);
+        if (tw && tok.length > 3) {
+          out.en.province = tw.en;
+          if (tw.isMunicipality && !out.en.city) out.en.city = tw.en;
+          if (!out.en.country) out.en.country = "Taiwan";
+          tokens.splice(i, 1);
           continue;
         }
         const pr = findCnProvince(tok);
@@ -907,7 +1285,7 @@
     "week", "time", "search"
   ]);
 
-  const EXCLUDE_STRONG_RE = /(?:password|passwd|passcode|captcha|vcode|verify[_ -]?code|verification[_ -]?code|sms[_ -]?code|otp|one[_ -]?time|card[_ -]?number|cc[_ -]?number|cc[_ -]?exp|cc[_ -]?csc|cc[_ -]?name|cardholder|name\s+on\s+card|cvv|cvc|security[_ -]?code|expir(?:y|ation)|routing[_ -]?number|iban|swift|bic|coupon|promo[_ -]?code|voucher|gift[_ -]?card|discount[_ -]?code|search|keyword|ip[_ -]?address|mac[_ -]?address|wallet[_ -]?address|contract[_ -]?address|bitcoin|ethereum|website|homepage|web\s*url|address[_ -]?(?:label|nickname|alias|title)|密码|验证码|校验码|动态码|银行卡|卡号|持卡人|安全码|有效期|优惠券|优惠码|折扣码|搜索|关键词|网址|钱包地址|合约地址|买家留言|订单备注|地址标签|地址别名)/i;
+  const EXCLUDE_STRONG_RE = /(?:password|passwd|passcode|captcha|vcode|verify[_ -]?code|verification[_ -]?code|sms[_ -]?code|otp|one[_ -]?time|card[_ -]?number|cc[_ -]?number|cc[_ -]?exp|cc[_ -]?csc|cc[_ -]?name|cardholder|name\s+on\s+card|cvv|cvc|security[_ -]?code|expir(?:y|ation)|routing[_ -]?number|iban|swift|bic|coupon|promo[_ -]?code|voucher|gift[_ -]?card|discount[_ -]?code|search|keyword|ip[_ -]?address|mac[_ -]?address|wallet[_ -]?address|contract[_ -]?address|bitcoin|ethereum|website|homepage|web\s*url|address[_ -]?(?:label|nickname|alias|title)|furigana|katakana|密码|密碼|验证码|驗證碼|校验码|动态码|银行卡|信用卡|卡号|卡號|持卡人|安全码|有效期|优惠券|优惠码|優惠碼|折扣码|折扣碼|搜索|搜尋|关键词|网址|钱包地址|合约地址|买家留言|订单备注|備註|留言|地址标签|地址别名|パスワード|認証コード|クーポン|検索|フリガナ|ふりがな|カタカナ)/i;
 
   const EXCLUDE_LOGIN_NAME_RE = /(?:^|\s)(?:username|user\s*name|login\s*name|account\s*name|nick\s*name|screen\s*name|handle|用户名|登录名|账号|帐号|昵称)(?:\s|$)/i;
 
@@ -950,13 +1328,15 @@
     let countryHits = 0;
     let cnProvHits = 0;
     let usStateHits = 0;
+    let jpPrefHits = 0;
+    let twRegHits = 0;
     let dialHits = 0;
 
     for (const item of samples.slice(0, 60)) {
       const text = cleanStr(typeof item === "string" ? item : item?.text);
       const val = cleanStr(typeof item === "string" ? item : item?.value);
       if (!text && !val) continue;
-      if (/^(?:请选择|选择|select|choose|--)/i.test(text)) continue;
+      if (/^(?:请选择|請選擇|选择|選擇|選択|select|choose|--)/i.test(text)) continue;
 
       if (/\+\d{1,3}\b/.test(text) || /^\+\d{1,3}$/.test(val)) {
         dialHits++;
@@ -970,13 +1350,20 @@
       if (findUsState(text) || (val.length === 2 && findUsState(val))) {
         usStateHits++;
       }
+      if (findJpPrefecture(text) || (val.startsWith("JP-") && findJpPrefecture(val))) {
+        jpPrefHits++;
+      }
+      if (findTwRegion(text) || (val.startsWith("TW-") && findTwRegion(val))) {
+        twRegHits++;
+      }
     }
 
     if (dialHits >= 3) return { type: "phoneCountryCode", score: 92 };
-    if (countryHits >= 4 && countryHits >= Math.max(cnProvHits, usStateHits)) {
+    const maxRegionHits = Math.max(cnProvHits, usStateHits, jpPrefHits, twRegHits);
+    if (countryHits >= 4 && countryHits >= maxRegionHits) {
       return { type: "country", score: 95 };
     }
-    if (cnProvHits >= 4 || usStateHits >= 4) {
+    if (maxRegionHits >= 4) {
       return { type: "province", score: 90 };
     }
     return null;
@@ -985,48 +1372,51 @@
   // 每个语义字段的加权正则规则：[正则, 权重]
   const FIELD_RULES = {
     postalCode: [
-      [/(?:邮政编码|邮编|邮递区号)/, 44],
+      [/(?:邮政编码|郵政編碼|邮编|郵編|邮递区号|郵遞區號|郵便番号|〒)/, 44],
       [/\b(?:postal\s*code|post\s*code|postcode|zip\s*code|zipcode|eircode|pin\s*code)\b/i, 44],
       [/\b(?:zip|postal|plz|cep)\b/i, 34]
     ],
     email: [
-      [/(?:电子邮箱|邮箱地址|邮箱|电邮)/, 44],
+      [/(?:电子邮箱|電子郵箱|電子郵件|電子信箱|邮箱地址|邮箱|郵箱|电邮|電郵|メールアドレス|メール)/, 44],
       [/\b(?:e\s*mail\s*address|email\s*address|e\s*mail|email)\b/i, 44]
     ],
     phoneCountryCode: [
-      [/(?:国际区号|国家区号|手机区号|电话区号|区号)/, 42],
+      [/(?:国际区号|國際區號|国家区号|國家區號|手机区号|电话区号|区号|區號|国番号)/, 42],
       [/\b(?:country\s*(?:dial(?:ing)?|phone|calling)?\s*code|dial\s*code|calling\s*code|phone\s*prefix|tel\s*country\s*code|idd)\b/i, 44]
     ],
     phone: [
-      [/(?:手机号码|联系电话|收货电话|收件人电话|移动电话|手机号|电话号码|手机|电话|联系方式)/, 40],
+      [/(?:手机号码|手機號碼|联系电话|聯絡電話|聯繫電話|收货电话|收件人电话|收件人電話|移动电话|手机号|手機號|电话号码|電話號碼|電話番号|携帯電話|連絡先|手机|手機|电话|電話|联系方式)/, 40],
       [/\b(?:phone\s*number|mobile\s*number|cell\s*phone|telephone|phone|mobile|tel\b|contact\s*number)\b/i, 38]
     ],
     country: [
-      [/(?:国家\s*[/／、与和]?\s*地区|所在国家|收货国家|国家名称|国籍|国家)/, 40],
+      [/(?:国家\s*[/／、与和]?\s*地区|國家\s*[/／、與和]?\s*地區|国\s*[/／・]?\s*地域|所在国家|所在國家|收货国家|国家名称|國家名稱|国籍|國籍|国家|國家|国名)/, 40],
       [/\b(?:country\s*(?:\/|\s*or\s*|\s*&\s*)?\s*region|country\s*name|shipping\s*country|billing\s*country|country)\b/i, 38]
     ],
     province: [
+      [/(?:都道府県|都道府縣|縣\s*[/／]?\s*市|縣市)/, 42],
       [/(?:省\s*[/／、]?\s*自治区\s*[/／、]?\s*直辖市|省\s*[/／]?\s*州|省份|所在省|直辖市|自治区|省|州)/, 36],
       [/\b(?:state\s*(?:\/|\s*or\s*)?\s*province|province\s*(?:\/|\s*or\s*)?\s*state|state\s*(?:\/|\s*or\s*)?\s*region|province|prefecture|administrative\s*area|state|county\/state)\b/i, 38]
     ],
     city: [
+      [/(?:市区町村|市區町村)/, 42],
       [/(?:所在城市|城市名称|城市|地级市|市)/, 32],
       [/\b(?:city\s*(?:\/|\s*or\s*)?\s*town|city|town|locality|municipality)\b/i, 36]
     ],
     district: [
-      [/(?:所在区县|区\s*[/／]?\s*县|行政区|区县|县区|城区|街道办事处|区|县)/, 32],
+      [/(?:鄉\s*[/／]?\s*鎮\s*[/／]?\s*市\s*[/／]?\s*區|鄉鎮市區|乡镇市区)/, 42],
+      [/(?:所在区县|区\s*[/／]?\s*县|區\s*[/／]?\s*縣|行政区|行政區|区县|區縣|县区|城区|街道办事处|区|區|县|縣|鄉|鎮)/, 32],
       [/\b(?:district|county|suburb|borough|township|ward|neighborhood|neighbourhood)\b/i, 34]
     ],
     regionCombined: [
-      [/(?:所在地区|省\s*[/／、]?\s*市\s*[/／、]?\s*区|省市区|地区选择|收货地区)/, 44],
+      [/(?:所在地区|所在地區|省\s*[/／、]?\s*市\s*[/／、]?\s*区|省市区|地区选择|收货地区)/, 44],
       [/\b(?:region\s*\/\s*area|province\s*city\s*district)\b/i, 42]
     ],
     street2: [
-      [/(?:门牌号|楼栋|楼层|单元|房间号|室号|补充地址|地址\s*2|地址行\s*2|第二行地址)/, 44],
+      [/(?:门牌号|門牌號碼|門牌號|楼栋|樓棟|楼层|樓層|单元|單元|房间号|房間號|室号|补充地址|地址\s*2|地址行\s*2|第二行地址|建物名|部屋番号|マンション|アパート|ビル名)/, 44],
       [/\b(?:address\s*(?:line)?\s*2|addr\s*2|street\s*2|apt|apartment|suite|ste|unit|building|bldg|floor|room|flat)\b/i, 44]
     ],
     street1: [
-      [/(?:详细地址|街道地址|街道门牌|收货地址|收件地址|邮寄地址|寄送地址|联系地址|家庭住址|居住地址|通信地址|地址行\s*1|地址\s*1|街道|住址|地址)/, 36],
+      [/(?:详细地址|詳細地址|街道地址|街道门牌|收货地址|收貨地址|收件地址|邮寄地址|郵寄地址|寄送地址|联系地址|聯絡地址|家庭住址|居住地址|通信地址|地址行\s*1|地址\s*1|街道|住址|地址|住所|番地|丁目)/, 36],
       [/\b(?:street\s*address|address\s*(?:line)?\s*1|addr\s*1|shipping\s*address|billing\s*address|delivery\s*address|mailing\s*address|home\s*address|street\s*name|street|address)\b/i, 34]
     ],
     firstName: [
@@ -1038,12 +1428,12 @@
       [/\b(?:last\s*name|family\s*name|surname|lname|last)\b/i, 42]
     ],
     fullName: [
-      [/(?:收货人姓名|收件人姓名|联系人姓名|真实姓名|收货人|收件人|联系人|姓名|全名)/, 42],
+      [/(?:收货人姓名|收貨人姓名|收件人姓名|联系人姓名|聯絡人姓名|真实姓名|收货人|收貨人|收件人|联系人|聯絡人|姓名|全名|お名前|氏名|宛名)/, 42],
       [/\b(?:full\s*name|recipient(?:\s*name)?|consignee|contact\s*name|your\s*name|shipping\s*name|billing\s*name|receiver(?:\s*name)?|customer\s*name)\b/i, 42],
       [/\bname\b/i, 16]
     ],
     company: [
-      [/(?:公司名称|单位名称|公司|单位|机构名称|企业名称)/, 36],
+      [/(?:公司名称|公司名稱|单位名称|單位名稱|公司|单位|機構名稱|机构名称|企业名称|会社名|法人名)/, 36],
       [/\b(?:company(?:\s*name)?|organization|organisation|business\s*name|employer|firm)\b/i, 38]
     ]
   };
@@ -1141,13 +1531,25 @@
     if (/(?:street|city|company|country|state|province|district)\s*name/i.test(allText) || /(?:城市|公司|单位|国家)名称/.test(allText)) {
       scores.fullName = Math.max(0, (scores.fullName || 0) - 65);
     }
-    // 4) "address 2" / "apt" / "门牌号" 优先于 street1
-    if (scores.street2 && scores.street1 && /(?:line\s*2|address\s*2|addr\s*2|apt|suite|unit|门牌号|楼栋|单元|补充地址)/i.test(allText)) {
+    // 4) "address 2" / "apt" / "门牌号" / "建物名" 优先于 street1
+    if (scores.street2 && scores.street1 && /(?:line\s*2|address\s*2|addr\s*2|apt|suite|unit|门牌号|門牌|楼栋|樓棟|樓層|单元|补充地址|建物名|部屋番号|マンション)/i.test(allText)) {
       scores.street2 += 35;
     }
-    // 5) "所在地区" / "省市区" 优先于单个 province/city/district
+    // 5) "所在地区" / "省市区" 优先于单个 province/city/district；台湾“縣市”/日文“都道府県”优先为 province；台湾“鄉鎮市區”优先为 district；日文“市区町村”优先为 city
     if (scores.regionCombined) {
       scores.regionCombined += 30;
+    }
+    if (scores.province && /(?:都道府県|都道府縣|縣\s*[/／]?\s*市|縣市)/.test(primaryHuman)) {
+      scores.province += 60;
+      scores.city = Math.max(0, (scores.city || 0) - 50);
+    }
+    if (scores.district && /(?:鄉\s*[/／]?\s*鎮\s*[/／]?\s*市\s*[/／]?\s*區|鄉鎮市區|乡镇市区)/.test(primaryHuman)) {
+      scores.district += 60;
+      scores.city = Math.max(0, (scores.city || 0) - 50);
+    }
+    if (scores.city && /(?:市区町村|市區町村)/.test(primaryHuman)) {
+      scores.city += 45;
+      scores.district = Math.max(0, (scores.district || 0) - 40);
     }
     // 6) "Full name (First and Last name)" 同时出现 first 和 last 时归为 fullName
     if (/\bfirst\b/i.test(allText) && /\blast\b/i.test(allText)) {
@@ -1278,7 +1680,7 @@
     }
 
     const combined = visibleChunks.join(" ");
-    const cjkChars = (combined.match(/[\u4e00-\u9fff]/g) || []).length;
+    const cjkChars = (combined.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) || []).length;
     const enWords = (combined.match(/[a-zA-Z]{2,}/g) || []).length;
 
     if (cjkChars >= 2 && cjkChars * 1.5 >= enWords) return "zh";
@@ -1287,11 +1689,11 @@
     if (enWords > cjkChars * 2) return "en";
 
     const docLang = cleanStr(pageContext.docLang).toLowerCase();
-    if (docLang.startsWith("zh")) return "zh";
+    if (docLang.startsWith("zh") || docLang.startsWith("ja")) return "zh";
     if (docLang.startsWith("en")) return "en";
 
     const title = cleanStr(pageContext.title);
-    const titleCjk = (title.match(/[\u4e00-\u9fff]/g) || []).length;
+    const titleCjk = (title.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) || []).length;
     return titleCjk >= 2 ? "zh" : "en";
   }
 
@@ -1350,9 +1752,11 @@
       case "province":
         value = pick("province");
         break;
-      case "city":
-        value = pick("city") || (findCnProvince(pick("province"))?.isMunicipality ? pick("province") : "");
+      case "city": {
+        const prov = pick("province");
+        value = pick("city") || ((findCnProvince(prov)?.isMunicipality || findTwRegion(prov)?.isMunicipality) ? prov : "");
         break;
+      }
       case "district":
         value = pick("district");
         break;
@@ -1394,7 +1798,7 @@
           if (dist) parts.push(dist);
           value = parts.filter(Boolean).join(" ");
         } else {
-          value = [city, prov, country].filter(Boolean).join(", ");
+          value = [city, prov && prov !== city ? prov : "", country].filter(Boolean).join(", ");
         }
         break;
       }
@@ -1413,7 +1817,8 @@
           if (s2) parts.push(s2);
           value = parts.filter(Boolean).join("");
         } else {
-          const stateZip = [prov, profile.postalCode].filter(Boolean).join(" ");
+          const provPart = prov && prov !== city ? prov : "";
+          const stateZip = [provPart || (!city ? prov : ""), profile.postalCode].filter(Boolean).join(" ");
           value = [s1, s2, dist, city, stateZip, country].filter(Boolean).join(", ");
         }
         break;
@@ -1447,8 +1852,11 @@
       const reg = findRegion(val, country?.code) || findRegion(p?.zh?.province, country?.code) || findRegion(p?.en?.province, country?.code);
       if (reg) {
         if (reg.zh) set.add(reg.zh);
+        if (reg.ja) set.add(reg.ja);
+        if (reg.tradZh) set.add(reg.tradZh);
         if (reg.shortZh) set.add(reg.shortZh);
         if (reg.en) set.add(reg.en);
+        if (Array.isArray(reg.enAliases)) reg.enAliases.forEach(a => set.add(a));
         if (reg.code) set.add(reg.code);
       }
       const stripped = stripCnRegionSuffix(val);
@@ -1489,7 +1897,7 @@
       const optText = cleanStr(opt.text);
       const optVal = cleanStr(opt.value);
       if (!optText && !optVal) continue;
-      if (!optVal && /^(?:请选择|选择|select|choose|--|—)/i.test(optText)) continue;
+      if (!optVal && /^(?:请选择|請選擇|选择|選擇|選択|select|choose|--|—)/i.test(optText)) continue;
 
       const textLower = optText.toLowerCase();
       const valLower = optVal.toLowerCase();
@@ -1530,16 +1938,22 @@
   const api = {
     ADDRESS_PROFILES_KEY,
     ADDRESS_SETTINGS_KEY,
+    ADDRESS_PRESETS_SEEDED_KEY,
     DEFAULT_ADDRESS_SETTINGS,
     FIELD_LABELS,
     CORE_ADDRESS_FIELDS,
     COUNTRIES,
     CN_PROVINCES,
     US_STATES,
+    JP_PREFECTURES,
+    TW_REGIONS,
+    PRESET_ADDRESS_TEMPLATES,
     cleanStr,
     findCountry,
     findCnProvince,
     findUsState,
+    findJpPrefecture,
+    findTwRegion,
     findRegion,
     translateCountry,
     translateRegion,
@@ -1548,6 +1962,9 @@
     createEmptyProfile,
     normalizeProfile,
     normalizeProfiles,
+    getPresetTemplates,
+    createProfileFromPreset,
+    seedPresetProfiles,
     normalizeSettings,
     hasLangContent,
     formatProfileSummary,

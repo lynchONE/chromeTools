@@ -1,6 +1,51 @@
-/* 后台地址表单跨帧汇总、补齐调度与地址簿标签页管理服务 */
+/* 后台地址表单跨帧汇总、补齐调度、默认预设初始化与地址簿标签页管理服务 */
 (() => {
   const framesByTab = new Map();
+  let seedPresetsPromise = null;
+
+  async function ensureAddressPresetProfiles() {
+    if (typeof addressCore === "undefined" || !chrome.storage?.local) {
+      return { ok: false, profiles: [], addedCount: 0 };
+    }
+    if (seedPresetsPromise) return seedPresetsPromise;
+    seedPresetsPromise = (async () => {
+      const {
+        ADDRESS_PROFILES_KEY,
+        ADDRESS_PRESETS_SEEDED_KEY,
+        seedPresetProfiles
+      } = addressCore;
+      const stored = await chrome.storage.local.get([
+        ADDRESS_PROFILES_KEY,
+        ADDRESS_PRESETS_SEEDED_KEY
+      ]);
+      const seeded = seedPresetProfiles(
+        stored[ADDRESS_PROFILES_KEY],
+        stored[ADDRESS_PRESETS_SEEDED_KEY]
+      );
+      if (seeded.changed) {
+        const patch = {
+          [ADDRESS_PRESETS_SEEDED_KEY]: seeded.seededPresetIds
+        };
+        if (seeded.profilesChanged) {
+          patch[ADDRESS_PROFILES_KEY] = seeded.profiles;
+        }
+        await chrome.storage.local.set(patch);
+      }
+      return {
+        ok: true,
+        profiles: seeded.profiles,
+        addedCount: seeded.addedCount
+      };
+    })().finally(() => {
+      seedPresetsPromise = null;
+    });
+    return seedPresetsPromise;
+  }
+
+  chrome.runtime.onInstalled?.addListener(() => {
+    void ensureAddressPresetProfiles().catch(() => {});
+  });
+  void ensureAddressPresetProfiles().catch(() => {});
 
   chrome.tabs.onRemoved?.addListener(tabId => {
     framesByTab.delete(tabId);
@@ -240,6 +285,12 @@
     // 下列操作仅限扩展弹窗或管理页调用
     if (!isExtensionSender(sender)) {
       respond({ ok: false, error: "无权调用地址自动补齐接口" });
+      return true;
+    }
+
+    if (type === "quiet-play:address-ensure-presets") {
+      ensureAddressPresetProfiles()
+        .then(respond, () => respond({ ok: false, error: "初始化预设地址模板失败" }));
       return true;
     }
 

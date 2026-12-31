@@ -5,8 +5,12 @@ async function setupAddressPanel(tab, currentSite) {
   const {
     ADDRESS_PROFILES_KEY,
     ADDRESS_SETTINGS_KEY,
+    ADDRESS_PRESETS_SEEDED_KEY,
     normalizeProfiles,
     normalizeSettings,
+    getPresetTemplates,
+    createProfileFromPreset,
+    seedPresetProfiles,
     hasLangContent,
     formatProfileSummary,
     parseAddressText,
@@ -31,6 +35,7 @@ async function setupAddressPanel(tab, currentSite) {
   const quickPasteWrap = document.querySelector("#addr-quick-paste");
   const quickPasteInput = document.querySelector("#addr-quick-paste-input");
   const quickPasteBtn = document.querySelector("#addr-quick-paste-btn");
+  const loadPresetsBtn = document.querySelector("#addr-load-presets-btn");
 
   const langGroupEl = document.querySelector("#addr-lang-group");
   const optEnabledEl = document.querySelector("#addr-opt-enabled");
@@ -66,8 +71,19 @@ async function setupAddressPanel(tab, currentSite) {
   });
 
   async function loadStorage() {
-    const stored = await chrome.storage.local.get([ADDRESS_PROFILES_KEY, ADDRESS_SETTINGS_KEY]).catch(() => ({}));
-    profiles = normalizeProfiles(stored[ADDRESS_PROFILES_KEY]);
+    await chrome.runtime.sendMessage({ type: "quiet-play:address-ensure-presets" }).catch(() => null);
+    const stored = await chrome.storage.local.get([
+      ADDRESS_PROFILES_KEY,
+      ADDRESS_SETTINGS_KEY,
+      ADDRESS_PRESETS_SEEDED_KEY
+    ]).catch(() => ({}));
+    const seeded = seedPresetProfiles(stored[ADDRESS_PROFILES_KEY], stored[ADDRESS_PRESETS_SEEDED_KEY]);
+    if (seeded.changed) {
+      const patch = { [ADDRESS_PRESETS_SEEDED_KEY]: seeded.seededPresetIds };
+      if (seeded.profilesChanged) patch[ADDRESS_PROFILES_KEY] = seeded.profiles;
+      await chrome.storage.local.set(patch).catch(() => {});
+    }
+    profiles = seeded.profiles;
     settings = normalizeSettings(stored[ADDRESS_SETTINGS_KEY]);
     if (!profiles.some(p => p.id === selectedProfileId)) {
       selectedProfileId = (profiles.find(p => p.isDefault) || profiles[0])?.id || "";
@@ -385,6 +401,40 @@ async function setupAddressPanel(tab, currentSite) {
     showToolStatus(`已识别并保存（${parsed.summaryFields.join("、")}），现在可以一键补齐！`);
   });
 
+  loadPresetsBtn?.addEventListener("click", async () => {
+    const templates = getPresetTemplates();
+    const nextList = [...profiles];
+    const existingIds = new Set(nextList.map(p => p.id));
+    const existingPresetIds = new Set(nextList.map(p => p.presetId).filter(Boolean));
+    let added = 0;
+
+    for (const tpl of templates) {
+      if (existingIds.has(tpl.fixedProfileId) || existingPresetIds.has(tpl.presetId)) continue;
+      const created = createProfileFromPreset(tpl.presetId, {
+        useFixedId: true,
+        isDefault: nextList.length === 0 && added === 0
+      });
+      if (created) {
+        nextList.push(created);
+        existingIds.add(created.id);
+        existingPresetIds.add(created.presetId);
+        added++;
+      }
+    }
+
+    if (!added) {
+      showToolStatus("日本、台湾、美国免税预设模板均已在列表中。");
+      return;
+    }
+
+    profiles = normalizeProfiles(nextList);
+    selectedProfileId = (profiles.find(p => p.isDefault) || profiles[0])?.id || "";
+    await chrome.storage.local.set({ [ADDRESS_PROFILES_KEY]: profiles }).catch(() => {});
+    renderProfiles();
+    renderDetectionState();
+    showToolStatus(`已载入日本、台湾、美国免税 ${added} 套预设模板！`);
+  });
+
   // Ctrl / ⌘ + Enter 直接解析保存
   quickPasteInput?.addEventListener("keydown", e => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
@@ -410,6 +460,25 @@ async function setupAddressPanel(tab, currentSite) {
       ? [...new Set([...settings.ignoredSites, currentSite])]
       : settings.ignoredSites.filter(s => s !== currentSite);
     void saveSettings({ ignoredSites: next });
+  });
+
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area !== "local") return;
+    let dirty = false;
+    if (changes[ADDRESS_PROFILES_KEY]) {
+      profiles = normalizeProfiles(changes[ADDRESS_PROFILES_KEY].newValue);
+      if (!profiles.some(p => p.id === selectedProfileId)) {
+        selectedProfileId = (profiles.find(p => p.isDefault) || profiles[0])?.id || "";
+      }
+      renderProfiles();
+      dirty = true;
+    }
+    if (changes[ADDRESS_SETTINGS_KEY]) {
+      settings = normalizeSettings(changes[ADDRESS_SETTINGS_KEY].newValue);
+      renderSettings();
+      dirty = true;
+    }
+    if (dirty) renderDetectionState();
   });
 
   await loadStorage();

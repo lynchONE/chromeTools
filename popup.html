@@ -86,7 +86,7 @@
       <div class="sidebar-foot">
         <button id="sidebar-update-btn" type="button" class="sidebar-update" title="检查扩展版本更新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.26.0</span>
+          <span id="sidebar-update-ver" class="sidebar-update-ver">v1.27.0</span>
           <span id="sidebar-update-dot" class="nav-dot" hidden></span>
         </button>
         <button type="button" class="appearance-toggle sidebar-appearance" data-appearance-toggle></button>
@@ -436,7 +436,7 @@
           <div id="addr-quick-paste" class="card quick-paste-card" hidden>
             <textarea id="addr-quick-paste-input" aria-label="粘贴地址并智能解析" rows="2" placeholder="粘贴一段中文或英文地址，自动拆解保存（例：张三 13800138000 北京市朝阳区建国路88号 100022）"></textarea>
             <div class="quick-paste-foot">
-              <span class="form-hint">仅存本机浏览器 · Ctrl + Enter 保存</span>
+              <button id="addr-load-presets-btn" type="button" class="link-btn">载入日本/台湾/美免税模板</button>
               <button id="addr-quick-paste-btn" type="button" class="addr-quick-cta is-primary">智能解析并保存</button>
             </div>
           </div>
@@ -651,7 +651,7 @@
           <div class="pane-head"><h2>版本与热更新</h2></div>
           <div class="card upd-setting-card">
             <div class="upd-setting-info">
-              <strong id="purify-update-ver">v1.26.0</strong>
+              <strong id="purify-update-ver">v1.27.0</strong>
               <span id="purify-update-hint">可点击检查 GitHub 最新版本</span>
             </div>
             <button id="purify-open-update" type="button" class="hw-mini-btn">检查更新</button>

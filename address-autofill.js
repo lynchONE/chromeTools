@@ -237,7 +237,7 @@
       const val = addressCore.cleanStr(opt.value);
       const txt = addressCore.cleanStr(opt.textContent);
       if (!val) return true;
-      if (idx === 0 && /^(?:请选择|选择|select|choose|--|—)/i.test(txt)) return true;
+      if (idx === 0 && /^(?:请选择|請選擇|选择|選擇|選択|select|choose|--|—)/i.test(txt)) return true;
       return false;
     }
     return addressCore.cleanStr(el.value) === "";

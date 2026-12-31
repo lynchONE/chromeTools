@@ -1,4 +1,4 @@
-importScripts("sites.js", "ad-rules.js", "request-signals.js", "subtitle-data.js", "subtitle-service.js", "coin-doc-extract.js", "coin-parser.js", "coin-service.js", "address-service.js", "huawei-grow-core.js", "huawei-grow-service.js");
+importScripts("sites.js", "ad-rules.js", "request-signals.js", "subtitle-data.js", "subtitle-service.js", "coin-doc-extract.js", "coin-parser.js", "coin-service.js", "address-core.js", "address-service.js", "huawei-grow-core.js", "huawei-grow-service.js");
 importScripts("site-checkin-core.js", "site-checkin-service.js");
 importScripts("coin-store.js", "coin-reservation.js", "coin-watch-service.js");
 importScripts("github-repos-core.js");
